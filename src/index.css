@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: #181c24;
+    color: #e2e8f0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D Dice Perspective Helpers */
+.dice-scene {
+  perspective: 420px;
+}
+
+.dice-cube {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.dice-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* 3D Card Flip Helpers */
+.card-perspective {
+  perspective: 900px;
+}
+
+.card-3d {
+  transform-style: preserve-3d;
+}
+
+.card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Subtle architectural scrollbar */
+.minimal-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.minimal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.minimal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(226, 232, 240, 0.16);
+  border-radius: 999px;
+}
+
+.minimal-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 232, 240, 0.3);
+}
+
+/* Hidden scrollbar for compact mobile horizontal rails */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Mortgaged diagonal hatch */
+.mortgaged-pattern {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    rgba(15, 23, 42, 0.08) 5px,
+    rgba(15, 23, 42, 0.08) 10px
+  );
+}
+
+/* Title screen gentle vertical & mobile horizontal corporate card showcase */
+@keyframes title-marquee-up {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, -50%, 0);
+  }
+}
+
+@keyframes title-marquee-down {
+  0% {
+    transform: translate3d(0, -50%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.title-marquee-col {
+  contain: layout style paint;
+}
+
+.title-marquee-track {
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

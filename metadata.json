@@ -1,0 +1,6 @@
+{
+  "name": "Монополия Онлайн — Мир и СНГ",
+  "description": "Минималистичная настольная онлайн-игра Монополия с карточками городов мира и СНГ, плавными анимациями и чатом.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
