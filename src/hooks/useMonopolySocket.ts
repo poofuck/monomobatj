@@ -3,6 +3,7 @@ import {
   ChatMessage,
   ClientMessage,
   DeckId,
+  RoomSettings,
   RoomState,
   ServerMessage,
   TokenShape,
@@ -83,7 +84,10 @@ export function useMonopolySocket() {
   const seenDeltaIdsRef = useRef<Set<string>>(new Set());
   const hopTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
-  const activeRoomCodeRef = useRef<string | null>(null);
+  const initialSavedRoom =
+    typeof window !== 'undefined' ? window.sessionStorage.getItem(ROOM_KEY) : null;
+  const activeRoomCodeRef = useRef<string | null>(initialSavedRoom);
+  const silentAutoReconnectRef = useRef<boolean>(Boolean(initialSavedRoom));
 
   const clearHopTimers = useCallback(() => {
     for (const t of hopTimersRef.current) clearTimeout(t);
@@ -490,6 +494,18 @@ export function useMonopolySocket() {
         }
 
         if (data.type === 'error') {
+          const isStaleSessionError =
+            data.message === 'Предыдущая сессия завершена.' ||
+            data.message === 'Игрок не найден в комнате.';
+          if (isStaleSessionError) {
+            activeRoomCodeRef.current = null;
+            window.sessionStorage.removeItem(ROOM_KEY);
+            if (silentAutoReconnectRef.current && !prevRoomRef.current) {
+              silentAutoReconnectRef.current = false;
+              return;
+            }
+          }
+          silentAutoReconnectRef.current = false;
           setError(data.message);
           soundFx.playError();
           return;
@@ -511,6 +527,7 @@ export function useMonopolySocket() {
         if (data.type === 'room:state') {
           const next = data.state;
           const prev = prevRoomRef.current;
+          silentAutoReconnectRef.current = false;
           activeRoomCodeRef.current = next.code;
           window.sessionStorage.setItem(ROOM_KEY, next.code);
           setPlayerId(data.playerId);
@@ -618,6 +635,13 @@ export function useMonopolySocket() {
     [send]
   );
 
+  const updateSettings = useCallback(
+    (settings: Partial<RoomSettings>) => {
+      send({ type: 'room:update_settings', settings });
+    },
+    [send]
+  );
+
   return {
     connected,
     room,
@@ -630,5 +654,6 @@ export function useMonopolySocket() {
     joinRoom: joinRoomAction,
     leaveRoom: leaveRoomAction,
     updateProfile,
+    updateSettings,
   };
 }

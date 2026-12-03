@@ -12,6 +12,7 @@ import {
   createRoom,
   declareBankruptcy,
   endTurn,
+  getActiveHumanTurnActor,
   getBankSupply,
   getTileActionInfo,
   getTileDisplayAmount,
@@ -25,6 +26,7 @@ import {
   playDiceBet,
   proposeTrade,
   pushChatMessage,
+  resolveTurnTimeout,
   respondTrade,
   rollDice,
   runBotStep,
@@ -34,6 +36,7 @@ import {
   startGame,
   startKickVote,
   unmortgageProperty,
+  updateRoomSettings,
   useJailFreeCard,
   type EngineRng,
 } from './engine';
@@ -1621,5 +1624,113 @@ test('Tax & Capital require full payment without draining partial cash or releas
   assert.equal(state.players[1].balance, 400);
   assert.equal(endTurn(state, 'p2').ok, true);
 });
+
+test('updateRoomSettings validates host-only lobby rules, applies startingBalance, and toggles lateGameEconomy', () => {
+  const room = createRoom('SET1', 'p1', 'Хост');
+  assert.equal(addPlayerToRoom(room, 'p2', 'Гость').ok, true);
+
+  // Non-host cannot modify settings
+  assert.equal(updateRoomSettings(room, 'p2', { startingBalance: 20000 }).ok, false);
+
+  // Host updates all 3 settings cleanly
+  assert.equal(
+    updateRoomSettings(room, 'p1', {
+      startingBalance: 20000,
+      turnTimerSec: 45,
+      lateGameEconomy: false,
+    }).ok,
+    true
+  );
+  assert.equal(room.settings.startingBalance, 20000);
+  assert.equal(room.settings.turnTimerSec, 45);
+  assert.equal(room.settings.lateGameEconomy, false);
+  assert.equal(room.players[0].balance, 20000);
+  assert.equal(room.players[1].balance, 20000);
+
+  // New player joining after settings update also inherits 20000
+  assert.equal(addBotToRoom(room, 'p1').ok, true);
+  assert.equal(room.players[2].balance, 20000);
+
+  // Starting game preserves 20000 balance and blocks further settings changes
+  assert.equal(startGame(room, 'p1').ok, true);
+  assert.equal(room.players[0].balance, 20000);
+  assert.equal(room.players[1].balance, 20000);
+  assert.equal(updateRoomSettings(room, 'p1', { startingBalance: 10000 }).ok, false);
+
+  // With lateGameEconomy = false, Start bonus stays active at 100 min and crisis tax never charges
+  const startTs = 1_700_000_000_000;
+  room.startedAt = startTs;
+  const farFuture = startTs + 105 * 60_000;
+  assert.equal(getStartTileCountdown(startTs, startTs + 47 * 60_000, false), null);
+  room.players[0].position = 38;
+  assert.equal(rollDice(room, 'p1', fixedRng([1, 2]), farFuture).ok, true);
+  // Tile 38 + 3 = tile 1 (passed GO -> +$2 000, no crisis tax deducted)
+  assert.equal(room.players[0].position, 1);
+  assert.equal(room.players[0].balance, 20000 + GO_SALARY);
+  assert.equal(room.players[0].stats.lapsPassed, 1);
+});
+
+test('resolveTurnTimeout cleanly advances awaiting_roll, awaiting_decision, auction, dice_bet, and debt', () => {
+  const state = setupTwoPlayerGame();
+
+  // 1. awaiting_roll -> auto-rolls (1+2 = 3 -> unowned property tile 3 -> awaiting_decision)
+  const actorRoll = getActiveHumanTurnActor(state);
+  assert.equal(actorRoll?.actorId, 'p1');
+  assert.equal(actorRoll?.isAuction, false);
+  assert.equal(resolveTurnTimeout(state, fixedRng([1, 2])), true);
+  assert.equal(state.players[0].position, 3);
+  assert.equal(state.turnPhase, 'awaiting_decision');
+
+  // 2. awaiting_decision -> starts auction
+  assert.equal(resolveTurnTimeout(state, fixedRng([1, 2])), true);
+  assert.equal(state.turnPhase, 'awaiting_auction');
+  assert.ok(state.auction);
+  const auctionActor = getActiveHumanTurnActor(state);
+  assert.equal(auctionActor?.isAuction, true);
+
+  // 3. awaiting_auction -> current bidder passes
+  const firstBidder = state.auction!.currentTurnBidderId;
+  assert.equal(resolveTurnTimeout(state), true);
+  assert.ok(!state.auction || !state.auction.activeBidderIds.includes(firstBidder));
+
+  // Finish auction if still active
+  while (state.turnPhase === 'awaiting_auction') {
+    assert.equal(resolveTurnTimeout(state), true);
+  }
+  assert.equal(state.turnPhase, 'awaiting_end_turn');
+  assert.equal(endTurn(state, 'p1').ok, true);
+
+  // 4. awaiting_dice_bet -> skips dice bet cleanly
+  state.players[1].position = 17;
+  assert.equal(rollDice(state, 'p2', fixedRng([1, 2])).ok, true); // 17 + 3 = 20 (dice_bet)
+  assert.equal(state.turnPhase, 'awaiting_dice_bet');
+  assert.equal(resolveTurnTimeout(state), true);
+  assert.equal(state.turnPhase, 'awaiting_end_turn');
+  assert.equal(endTurn(state, 'p2').ok, true);
+
+  // 5. Unpayable pendingDebt -> declares bankruptcy & populates enriched victory standings
+  state.players[0].stats.lapsPassed = 3;
+  state.players[0].stats.rentCollected = 4200;
+  state.players[1].stats.lapsPassed = 2;
+  state.players[1].stats.rentCollected = 1500;
+  state.players[0].balance = 100;
+  state.pendingDebt = {
+    debtorId: 'p1',
+    creditorId: 'p2',
+    amount: 5000,
+    isRent: true,
+    reason: 'Аренда',
+  };
+  assert.equal(resolveTurnTimeout(state), true);
+  assert.equal(state.status, 'finished');
+  assert.ok(state.finishedSnapshot);
+  const p2Row = state.finishedSnapshot!.standings.find((s) => s.id === 'p2');
+  const p1Row = state.finishedSnapshot!.standings.find((s) => s.id === 'p1');
+  assert.equal(p2Row?.lapsPassed, 2);
+  assert.equal(p2Row?.rentCollected, 1600);
+  assert.equal(p1Row?.lapsPassed, 3);
+  assert.equal(p1Row?.rentCollected, 4200);
+});
+
 
 

@@ -1,10 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Bot, Check, Copy, LogOut, Play, Send, Trash2 } from 'lucide-react';
-import { MAX_PLAYERS } from '../shared/boardData';
-import { RoomState } from '../shared/types';
+import { Bot, Check, Copy, Link2, LogOut, Play, Send, Trash2 } from 'lucide-react';
+import {
+  DEFAULT_ROOM_SETTINGS,
+  MAX_PLAYERS,
+  STARTING_BALANCE_OPTIONS,
+  TURN_TIMER_OPTIONS,
+} from '../shared/boardData';
+import { RoomSettings, RoomState } from '../shared/types';
 import { splitTextWithPlayerMentions } from '../utils/chatFormatting';
 import { getDiceSkinSpec } from '../utils/diceSkin';
+import { buildInviteLink } from '../utils/inviteLink';
 import { AnimatedCardsBackdrop } from './AnimatedCardsBackdrop';
 import { DiceSkinPreview } from './Dice3D';
 import { TokenIcon } from './TokenIcon';
@@ -14,6 +20,7 @@ interface LobbyScreenProps {
   playerId: string;
   onAddBot: () => void;
   onRemoveBot: (botId: string) => void;
+  onUpdateSettings: (settings: Partial<RoomSettings>) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
   onSendChat: (text: string) => void;
@@ -24,15 +31,18 @@ export function LobbyScreen({
   playerId,
   onAddBot,
   onRemoveBot,
+  onUpdateSettings,
   onStartGame,
   onLeaveRoom,
   onSendChat,
 }: LobbyScreenProps) {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [draft, setDraft] = useState('');
   const [mobileTab, setMobileTab] = useState<'players' | 'chat'>('players');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const settings = room.settings ?? DEFAULT_ROOM_SETTINGS;
   const isHost = room.hostId === playerId;
   const canStart = isHost && room.players.length >= 2;
   const playerById = useMemo(
@@ -62,6 +72,13 @@ export function LobbyScreen({
     setTimeout(() => setCopiedCode(false), 1600);
   };
 
+  const handleCopyInviteLink = () => {
+    const url = buildInviteLink(window.location.origin, room.code);
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
+  };
+
   return (
     <main className="relative flex h-[100dvh] lg:h-screen w-screen items-center justify-center bg-[#181C24] text-slate-100 p-2.5 sm:p-5 lg:p-8 pb-[max(10px,env(safe-area-inset-bottom))] lg:pb-8 overflow-hidden">
       {/* Shared Ambient SSS Corporate Cards Background */}
@@ -71,7 +88,7 @@ export function LobbyScreen({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 flex flex-col lg:grid h-[min(560px,100%)] lg:h-full lg:max-h-[700px] w-full max-w-[1020px] lg:grid-cols-[1.25fr_0.95fr] overflow-hidden rounded-[20px] lg:rounded-[24px] bg-[#212733] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.55),0_4px_16px_rgba(0,0,0,0.35)]"
+        className="relative z-10 flex flex-col lg:grid h-[min(600px,100%)] lg:h-full lg:max-h-[720px] w-full max-w-[1020px] lg:grid-cols-[1.25fr_0.95fr] overflow-hidden rounded-[20px] lg:rounded-[24px] bg-[#212733] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.55),0_4px_16px_rgba(0,0,0,0.35)]"
       >
         {/* Mobile Top Bar: Header + Players/Chat Switcher */}
         <div className="lg:hidden shrink-0 border-b border-white/[0.08] bg-[#212733] px-3.5 pt-3 pb-2.5 space-y-2">
@@ -79,22 +96,39 @@ export function LobbyScreen({
             <h1 className="text-lg font-extrabold tracking-tight text-slate-100">
               Лобби
             </h1>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              aria-label={`Скопировать код комнаты ${room.code}`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#161B24] border border-white/10 px-2.5 py-1.5 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-            >
-              <span className="text-[11px] font-semibold text-slate-400">Код</span>
-              <span className="text-xs font-mono-num font-bold tracking-[0.16em] text-slate-100">
-                {room.code}
-              </span>
-              {copiedCode ? (
-                <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-slate-400" />
-              )}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                aria-label={`Скопировать код комнаты ${room.code}`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#161B24] border border-white/10 px-2.5 py-1.5 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+              >
+                <span className="text-[11px] font-semibold text-slate-400">Код</span>
+                <span className="text-xs font-mono-num font-bold tracking-[0.16em] text-slate-100">
+                  {room.code}
+                </span>
+                {copiedCode ? (
+                  <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                data-testid="copy-invite-link-mobile"
+                onClick={handleCopyInviteLink}
+                aria-label="Скопировать ссылку-приглашение"
+                title="Скопировать ссылку-приглашение"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#161B24] border border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+              >
+                {copiedLink ? (
+                  <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5 text-slate-400" />
+                )}
+                <span>{copiedLink ? 'Готово' : 'Ссылка'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#161B24] border border-white/[0.08] p-1">
@@ -132,29 +166,46 @@ export function LobbyScreen({
           } flex-1 flex-col justify-between p-3.5 sm:p-6 lg:p-8 lg:border-r border-white/[0.08] min-h-0`}
         >
           <div className="space-y-3 lg:space-y-6 overflow-y-auto minimal-scroll pr-0.5">
-            {/* Desktop Header with Room Code */}
+            {/* Desktop Header with Room Code & Invite Link */}
             <div className="hidden lg:flex items-center justify-between gap-3">
               <h1 className="text-2xl font-extrabold tracking-tight text-slate-100">
                 Лобби
               </h1>
-              <button
-                type="button"
-                data-testid="copy-room-code"
-                onClick={handleCopyCode}
-                aria-label={`Скопировать код комнаты ${room.code}`}
-                title="Скопировать код комнаты"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#161B24] border border-white/10 px-3.5 py-2 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-              >
-                <span className="text-[11px] font-semibold text-slate-400">Код</span>
-                <span className="text-sm font-mono-num font-bold tracking-[0.18em] text-slate-100">
-                  {room.code}
-                </span>
-                {copiedCode ? (
-                  <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
-                )}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="copy-room-code"
+                  onClick={handleCopyCode}
+                  aria-label={`Скопировать код комнаты ${room.code}`}
+                  title="Скопировать код комнаты"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#161B24] border border-white/10 px-3 py-2 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="text-[11px] font-semibold text-slate-400">Код</span>
+                  <span className="text-sm font-mono-num font-bold tracking-[0.18em] text-slate-100">
+                    {room.code}
+                  </span>
+                  {copiedCode ? (
+                    <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-testid="copy-invite-link"
+                  onClick={handleCopyInviteLink}
+                  aria-label="Скопировать ссылку-приглашение"
+                  title="Скопировать ссылку-приглашение"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#161B24] border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                >
+                  {copiedLink ? (
+                    <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                  <span>{copiedLink ? 'Скопировано' : 'Ссылка'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Players List */}
@@ -225,6 +276,104 @@ export function LobbyScreen({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Room Match Settings */}
+            <div
+              data-testid="lobby-settings-panel"
+              className="rounded-2xl border border-white/[0.08] bg-[#161B24] p-3 sm:p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-400">
+                  Настройки партии
+                </span>
+                {!isHost && (
+                  <span className="text-[10.5px] text-slate-500">Меняет хост</span>
+                )}
+              </div>
+
+              {/* Starting Balance */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300 shrink-0">Капитал</span>
+                <div className="inline-flex items-center gap-1 rounded-xl bg-[#202632] p-0.5 border border-white/[0.06]">
+                  {STARTING_BALANCE_OPTIONS.map((amount) => {
+                    const active = settings.startingBalance === amount;
+                    return (
+                      <button
+                        key={amount}
+                        type="button"
+                        data-testid={`setting-balance-${amount}`}
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ startingBalance: amount })}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-mono-num font-bold transition-colors ${
+                          active
+                            ? 'bg-slate-100 text-slate-950'
+                            : 'text-slate-400 hover:text-slate-100'
+                        } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                      >
+                        ${amount / 1000}K
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Turn Timer */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300 shrink-0">Таймер хода</span>
+                <div className="inline-flex items-center gap-1 rounded-xl bg-[#202632] p-0.5 border border-white/[0.06]">
+                  {TURN_TIMER_OPTIONS.map((sec) => {
+                    const active = settings.turnTimerSec === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        data-testid={`setting-timer-${sec}`}
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ turnTimerSec: sec })}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-mono-num font-bold transition-colors ${
+                          active
+                            ? 'bg-slate-100 text-slate-950'
+                            : 'text-slate-400 hover:text-slate-100'
+                        } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                      >
+                        {sec === 0 ? 'Выкл' : `${sec}с`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Late-Game Crisis Tax */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300 shrink-0">
+                  Кризисный налог
+                </span>
+                <div className="inline-flex items-center gap-1 rounded-xl bg-[#202632] p-0.5 border border-white/[0.06]">
+                  {[
+                    { value: true, label: 'Вкл' },
+                    { value: false, label: 'Выкл' },
+                  ].map((opt) => {
+                    const active = settings.lateGameEconomy === opt.value;
+                    return (
+                      <button
+                        key={String(opt.value)}
+                        type="button"
+                        data-testid={`setting-lategame-${opt.value ? 'on' : 'off'}`}
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ lateGameEconomy: opt.value })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                          active
+                            ? 'bg-slate-100 text-slate-950'
+                            : 'text-slate-400 hover:text-slate-100'
+                        } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

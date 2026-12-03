@@ -3,6 +3,7 @@ import {
   BOARD_SIZE,
   CHANCE_CARDS,
   CHEST_CARDS,
+  DEFAULT_ROOM_SETTINGS,
   DICE_BET_STAKE,
   DICE_SKIN_IDS,
   ECONOMY_SCALE,
@@ -20,7 +21,9 @@ import {
   MORTGAGE_EXPIRY_TURNS,
   PLAYER_COLORS,
   STARTING_BALANCE,
+  STARTING_BALANCE_OPTIONS,
   TOKEN_SHAPES,
+  TURN_TIMER_OPTIONS,
   UTILITY_BOTH_MULTIPLIER,
   UTILITY_SINGLE_MULTIPLIER,
   formatMoney,
@@ -38,6 +41,7 @@ import {
   MoneyDelta,
   Player,
   PropertyGroup,
+  RoomSettings,
   RoomState,
   TileActionInfo,
   TokenShape,
@@ -213,7 +217,8 @@ function createPlayer(
   name: string,
   existingPlayers: Player[],
   isBot: boolean,
-  rng: EngineRng = defaultRng
+  rng: EngineRng = defaultRng,
+  startingBalance: number = STARTING_BALANCE
 ): Player {
   const color = pickRandomUnusedColor(existingPlayers, rng);
   const diceSkin = pickRandomUnusedDiceSkin(existingPlayers, rng);
@@ -226,7 +231,7 @@ function createPlayer(
     diceSkin,
     isBot,
     connected: true,
-    balance: STARTING_BALANCE,
+    balance: startingBalance,
     position: 0,
     inJail: false,
     jailTurns: 0,
@@ -252,10 +257,13 @@ export function createRoom(
   rng: EngineRng = defaultRng
 ): RoomState {
   const cleanName = hostName.trim().slice(0, 18) || 'Игрок 1';
-  const host = createPlayer(hostId, cleanName, [], false, rng);
+  const settings: RoomSettings = { ...DEFAULT_ROOM_SETTINGS };
+  const host = createPlayer(hostId, cleanName, [], false, rng, settings.startingBalance);
   return {
     code,
     deckId,
+    settings,
+    turnDeadlineAt: null,
     status: 'lobby',
     hostId,
     players: [host],
@@ -395,7 +403,8 @@ export function addPlayerToRoom(
     return { ok: false, error: 'В комнате уже максимум 6 игроков.' };
   }
   const cleanName = playerName.trim().slice(0, 18) || `Игрок ${state.players.length + 1}`;
-  const player = createPlayer(playerId, cleanName, state.players, false, rng);
+  const startBal = state.settings?.startingBalance ?? STARTING_BALANCE;
+  const player = createPlayer(playerId, cleanName, state.players, false, rng, startBal);
   state.players.push(player);
   pushEventMessage(state, `${player.name} присоединился к комнате.`);
   return { ok: true };
@@ -417,7 +426,8 @@ export function addBotToRoom(
   }
   const usedNames = new Set(state.players.map((p) => p.name));
   const botBaseName = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Бот ${state.players.length}`;
-  const bot = createPlayer(makeId('bot'), botBaseName, state.players, true, rng);
+  const startBal = state.settings?.startingBalance ?? STARTING_BALANCE;
+  const bot = createPlayer(makeId('bot'), botBaseName, state.players, true, rng, startBal);
   state.players.push(bot);
   pushEventMessage(state, `Добавлен бот ${bot.name}.`);
   return { ok: true };
@@ -473,6 +483,48 @@ export function updatePlayerProfile(
   return { ok: true };
 }
 
+export function updateRoomSettings(
+  state: RoomState,
+  requesterId: string,
+  patch: Partial<RoomSettings>
+): ActionResult {
+  if (state.hostId !== requesterId) {
+    return { ok: false, error: 'Только создатель комнаты может менять настройки.' };
+  }
+  if (state.status !== 'lobby') {
+    return { ok: false, error: 'Настройки можно менять только в лобби.' };
+  }
+
+  const next: RoomSettings = { ...(state.settings ?? DEFAULT_ROOM_SETTINGS) };
+
+  if (patch.startingBalance !== undefined) {
+    if (!STARTING_BALANCE_OPTIONS.includes(patch.startingBalance)) {
+      return { ok: false, error: 'Некорректный стартовый капитал.' };
+    }
+    next.startingBalance = patch.startingBalance;
+  }
+
+  if (patch.turnTimerSec !== undefined) {
+    if (!TURN_TIMER_OPTIONS.includes(patch.turnTimerSec)) {
+      return { ok: false, error: 'Некорректный таймер хода.' };
+    }
+    next.turnTimerSec = patch.turnTimerSec;
+  }
+
+  if (patch.lateGameEconomy !== undefined) {
+    if (typeof patch.lateGameEconomy !== 'boolean') {
+      return { ok: false, error: 'Некорректное значение кризисного налога.' };
+    }
+    next.lateGameEconomy = patch.lateGameEconomy;
+  }
+
+  state.settings = next;
+  for (const p of state.players) {
+    p.balance = next.startingBalance;
+  }
+  return { ok: true };
+}
+
 export function startGame(
   state: RoomState,
   requesterId: string,
@@ -484,8 +536,10 @@ export function startGame(
   if (state.players.length < 2) {
     return { ok: false, error: 'Для старта нужно минимум 2 игрока (или добавьте бота).' };
   }
+  const startingBalance = state.settings?.startingBalance ?? STARTING_BALANCE;
   state.status = 'playing';
   state.startedAt = Date.now();
+  state.turnDeadlineAt = null;
   state.finishedSnapshot = null;
   state.currentTurnIndex = 0;
   state.turnPhase = 'awaiting_roll';
@@ -516,7 +570,7 @@ export function startGame(
   state.kickCooldowns = {};
 
   for (const p of state.players) {
-    p.balance = STARTING_BALANCE;
+    p.balance = startingBalance;
     p.position = 0;
     p.inJail = false;
     p.jailTurns = 0;
@@ -850,8 +904,9 @@ export function computeNetWorth(state: RoomState, playerId: string): number {
 const BANK_DEBT_KEY = '__bank__';
 
 function syncLateGameEconomyEvents(state: RoomState, now = Date.now()): ReturnType<typeof getLateGameEconomyStatus> {
-  const econ = getLateGameEconomyStatus(state.startedAt, now);
-  if (state.status !== 'playing' || state.startedAt === null) {
+  const enabled = state.settings?.lateGameEconomy ?? true;
+  const econ = getLateGameEconomyStatus(state.startedAt, now, enabled);
+  if (!enabled || state.status !== 'playing' || state.startedAt === null) {
     return econ;
   }
 
@@ -3050,6 +3105,7 @@ export function checkVictory(state: RoomState): boolean {
   if (solvent.length <= 1 && state.players.length >= 2) {
     const winner = solvent[0] ?? state.players[0];
     state.status = 'finished';
+    state.turnDeadlineAt = null;
     const durationSec = state.startedAt
       ? Math.max(1, Math.round((Date.now() - state.startedAt) / 1000))
       : 0;
@@ -3060,6 +3116,8 @@ export function checkVictory(state: RoomState): boolean {
         color: p.color,
         netWorth: p.bankrupt ? 0 : computeNetWorth(state, p.id),
         propertiesCount: Object.values(state.properties).filter((pr) => pr.ownerId === p.id).length,
+        lapsPassed: p.stats.lapsPassed ?? 0,
+        rentCollected: p.stats.rentCollected ?? 0,
         bankrupt: p.bankrupt,
       }))
       .sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || b.netWorth - a.netWorth);
@@ -3315,6 +3373,121 @@ export function runBotStep(
 
     endTurn(state, current.id, now);
     return true;
+  }
+
+  return false;
+}
+
+export interface ActiveTurnActor {
+  actorId: string;
+  isAuction: boolean;
+  phaseKey: string;
+}
+
+/**
+ * Returns the human player who must currently take an action (if any),
+ * so the server turn-timer and timeout resolver share one authoritative rule.
+ */
+export function getActiveHumanTurnActor(state: RoomState): ActiveTurnActor | null {
+  if (state.status !== 'playing') return null;
+
+  if (state.pendingDebt) {
+    const debtor = state.players.find((p) => p.id === state.pendingDebt?.debtorId);
+    if (!debtor || debtor.bankrupt || debtor.isBot) return null;
+    return {
+      actorId: debtor.id,
+      isAuction: false,
+      phaseKey: `debt:${debtor.id}:${state.pendingDebt.amount}:${state.round}`,
+    };
+  }
+
+  if (state.turnPhase === 'awaiting_auction' && state.auction) {
+    const bidder = state.players.find((p) => p.id === state.auction?.currentTurnBidderId);
+    if (!bidder || bidder.bankrupt || bidder.isBot) return null;
+    return {
+      actorId: bidder.id,
+      isAuction: true,
+      phaseKey: `auction:${state.auction.tileIndex}:${bidder.id}:${state.auction.highestBid}:${state.auction.activeBidderIds.length}`,
+    };
+  }
+
+  if (state.turnPhase === 'awaiting_end_turn') {
+    // Auto-ended smoothly by server after landing animations
+    return null;
+  }
+
+  const current = state.players[state.currentTurnIndex];
+  if (!current || current.bankrupt || current.isBot) return null;
+
+  return {
+    actorId: current.id,
+    isAuction: false,
+    phaseKey: `${state.round}:${state.currentTurnIndex}:${current.id}:${state.turnPhase}:${state.lastMove?.id ?? 'none'}`,
+  };
+}
+
+/**
+ * Deterministically resolves a turn when the human player's AFK timer expires.
+ */
+export function resolveTurnTimeout(
+  state: RoomState,
+  rng: EngineRng = defaultRng,
+  now = Date.now()
+): boolean {
+  if (state.status !== 'playing') return false;
+  state.turnDeadlineAt = null;
+
+  if (state.pendingDebt) {
+    const debtor = state.players.find((p) => p.id === state.pendingDebt?.debtorId);
+    if (!debtor || debtor.bankrupt) return false;
+    if (debtor.balance >= state.pendingDebt.amount) {
+      const paid = payPendingDebt(state, debtor.id);
+      if (paid.ok) {
+        pushEventMessage(state, `Время вышло — долг ${debtor.name} оплачен автоматически.`);
+        return true;
+      }
+    }
+    pushEventMessage(state, `Время вышло — ${debtor.name} не погасил долг.`);
+    const bankRes = declareBankruptcy(state, debtor.id, now);
+    return bankRes.ok;
+  }
+
+  if (state.turnPhase === 'awaiting_auction' && state.auction) {
+    const bidderId = state.auction.currentTurnBidderId;
+    const bidder = state.players.find((p) => p.id === bidderId);
+    const res = passAuction(state, bidderId);
+    if (res.ok && bidder) {
+      pushEventMessage(state, `Время ставки вышло — ${bidder.name} пропустил аукцион.`);
+    }
+    return res.ok;
+  }
+
+  const current = state.players[state.currentTurnIndex];
+  if (!current || current.bankrupt) return false;
+
+  if (state.turnPhase === 'awaiting_roll') {
+    pushEventMessage(state, `Время хода вышло — автобросок за ${current.name}.`);
+    const res = rollDice(state, current.id, rng, now);
+    return res.ok;
+  }
+
+  if (state.turnPhase === 'awaiting_decision') {
+    pushEventMessage(state, `Время решения вышло — актив выставлен на аукцион.`);
+    const res = startAuction(state, current.id);
+    if (res.ok) return true;
+    const endRes = endTurn(state, current.id, now);
+    return endRes.ok;
+  }
+
+  if (state.turnPhase === 'awaiting_dice_bet') {
+    pushEventMessage(state, `Время решения вышло — «Шанс-кубик» пропущен.`);
+    const res = skipDiceBet(state, current.id);
+    return res.ok;
+  }
+
+  if (state.turnPhase === 'awaiting_end_turn') {
+    const res = endTurn(state, current.id, now);
+    return res.ok;
   }
 
   return false;

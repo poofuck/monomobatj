@@ -36,6 +36,7 @@ export default function App() {
     createRoom,
     joinRoom,
     leaveRoom,
+    updateSettings,
   } = useMonopolySocket();
 
   const [selectedTileIndex, setSelectedTileIndex] = useState<number | null>(null);
@@ -134,6 +135,17 @@ export default function App() {
       return next.length === prev.length ? prev : next;
     });
   }, [tradeOpen, room, playerId, tradePartnerId]);
+
+  // Warn before accidentally closing or refreshing tab during an active match
+  useEffect(() => {
+    if (room?.status !== 'playing') return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [room?.status]);
 
   // Mirror game state to document.body.dataset.state
   useEffect(() => {
@@ -342,17 +354,40 @@ export default function App() {
     );
   }
 
+  const reconnectingBanner = (
+    <AnimatePresence>
+      {room && !connected && (
+        <motion.div
+          role="status"
+          aria-live="polite"
+          data-testid="reconnecting-banner"
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-[#212733]/95 backdrop-blur-md px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-[0_10px_28px_rgba(0,0,0,0.45)] pointer-events-none"
+        >
+          <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+          <span>Переподключение…</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
   if (room.status === 'lobby') {
     return (
-      <LobbyScreen
-        room={room}
-        playerId={playerId}
-        onAddBot={() => send({ type: 'room:add_bot' })}
-        onRemoveBot={(botId) => send({ type: 'room:remove_bot', botId })}
-        onStartGame={() => send({ type: 'game:start' })}
-        onLeaveRoom={handleLeave}
-        onSendChat={(text) => send({ type: 'chat:send', text })}
-      />
+      <>
+        {reconnectingBanner}
+        <LobbyScreen
+          room={room}
+          playerId={playerId}
+          onAddBot={() => send({ type: 'room:add_bot' })}
+          onRemoveBot={(botId) => send({ type: 'room:remove_bot', botId })}
+          onUpdateSettings={updateSettings}
+          onStartGame={() => send({ type: 'game:start' })}
+          onLeaveRoom={handleLeave}
+          onSendChat={(text) => send({ type: 'chat:send', text })}
+        />
+      </>
     );
   }
 
@@ -436,7 +471,10 @@ export default function App() {
           onRespondTrade={(tradeId, accept) =>
             send({ type: 'trade:respond', tradeId, accept })
           }
+          onOpenPause={() => setPaused(true)}
         />
+
+        {reconnectingBanner}
 
         <AnimatePresence>
           {error && (
@@ -480,6 +518,10 @@ export default function App() {
         onUnmortgage={(tileIndex) => send({ type: 'game:unmortgage', tileIndex })}
         onBuyCurrent={() => send({ type: 'game:buy' })}
         onStartAuction={() => send({ type: 'game:start_auction' })}
+        onOpenPause={() => {
+          setSelectedTileIndex(null);
+          setPaused(true);
+        }}
       />
 
       {/* Pause & Rules Modal */}

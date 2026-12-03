@@ -14,6 +14,7 @@ import {
   declareBankruptcy,
   endTurn,
   generateRoomCode,
+  getActiveHumanTurnActor,
   getVisibleRoomStateForPlayer,
   mortgageProperty,
   passAuction,
@@ -25,6 +26,7 @@ import {
   pushChatMessage,
   pushEventMessage,
   removeBotFromRoom,
+  resolveTurnTimeout,
   respondTrade,
   rollDice,
   runBotStep,
@@ -36,8 +38,10 @@ import {
   startKickVote,
   unmortgageProperty,
   updatePlayerProfile,
+  updateRoomSettings,
   useJailFreeCard,
 } from './src/game/engine';
+import { AUCTION_TURN_TIMEOUT_SEC } from './src/shared/boardData';
 import { ClientMessage, RoomState, ServerMessage } from './src/shared/types';
 import {
   computeBotActionDelayMs,
@@ -53,12 +57,16 @@ interface ClientMeta {
   ws: WebSocket;
   roomCode: string | null;
   playerId: string | null;
+  isAlive: boolean;
 }
 
 const rooms = new Map<string, RoomState>();
 const roomClients = new Map<string, Set<ClientMeta>>();
+const allClients = new Set<ClientMeta>();
 const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const autoEndTurnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const turnTimeoutTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const turnTimeoutPhaseKeys = new Map<string, string>();
 const lastBroadcastMoveIds = new Map<string, string | null>();
 
 function sendToClient(ws: WebSocket, msg: ServerMessage): void {
@@ -67,10 +75,78 @@ function sendToClient(ws: WebSocket, msg: ServerMessage): void {
   }
 }
 
+function clearTurnTimeout(roomCode: string): void {
+  const existing = turnTimeoutTimers.get(roomCode);
+  if (existing) {
+    clearTimeout(existing);
+    turnTimeoutTimers.delete(roomCode);
+  }
+  turnTimeoutPhaseKeys.delete(roomCode);
+}
+
+function syncTurnTimeout(roomCode: string, moveJustBroadcast = false): void {
+  const room = rooms.get(roomCode);
+  if (!room || room.status !== 'playing') {
+    clearTurnTimeout(roomCode);
+    if (room) room.turnDeadlineAt = null;
+    return;
+  }
+
+  const timerSec = room.settings?.turnTimerSec ?? 60;
+  const actor = getActiveHumanTurnActor(room);
+  if (!actor || timerSec <= 0) {
+    clearTurnTimeout(roomCode);
+    room.turnDeadlineAt = null;
+    return;
+  }
+
+  const prevKey = turnTimeoutPhaseKeys.get(roomCode);
+  if (prevKey === actor.phaseKey && room.turnDeadlineAt && room.turnDeadlineAt > Date.now() + 200) {
+    return;
+  }
+
+  clearTurnTimeout(roomCode);
+  let totalMs = (actor.isAuction ? AUCTION_TURN_TIMEOUT_SEC : timerSec) * 1000;
+  if (moveJustBroadcast && room.lastMove) {
+    const mover = room.players.find((p) => p.id === room.lastMove?.playerId);
+    const isJailTeleport = Boolean(room.lastMove.isTeleport && mover?.inJail);
+    const timing = computeMoveAnimationTiming(room.lastMove, isJailTeleport);
+    totalMs += timing.landingMs + 250;
+  }
+
+  const deadline = Date.now() + totalMs;
+  room.turnDeadlineAt = deadline;
+  turnTimeoutPhaseKeys.set(roomCode, actor.phaseKey);
+
+  const expectedPhaseKey = actor.phaseKey;
+  const timer = setTimeout(() => {
+    turnTimeoutTimers.delete(roomCode);
+    turnTimeoutPhaseKeys.delete(roomCode);
+    const liveRoom = rooms.get(roomCode);
+    if (!liveRoom || liveRoom.status !== 'playing') return;
+    const liveActor = getActiveHumanTurnActor(liveRoom);
+    if (!liveActor || liveActor.phaseKey !== expectedPhaseKey) return;
+    const resolved = resolveTurnTimeout(liveRoom);
+    if (resolved) {
+      broadcastRoomState(roomCode);
+    }
+  }, totalMs + 120);
+
+  turnTimeoutTimers.set(roomCode, timer);
+}
+
 function broadcastRoomState(roomCode: string): void {
   const room = rooms.get(roomCode);
   const clients = roomClients.get(roomCode);
   if (!room || !clients) return;
+
+  const currentMoveId = room.lastMove?.id ?? null;
+  const moveJustBroadcast =
+    currentMoveId !== null && lastBroadcastMoveIds.get(roomCode) !== currentMoveId;
+  lastBroadcastMoveIds.set(roomCode, currentMoveId);
+
+  syncTurnTimeout(roomCode, moveJustBroadcast);
+
   for (const client of clients) {
     if (client.playerId) {
       sendToClient(client.ws, {
@@ -80,10 +156,6 @@ function broadcastRoomState(roomCode: string): void {
       });
     }
   }
-  const currentMoveId = room.lastMove?.id ?? null;
-  const moveJustBroadcast =
-    currentMoveId !== null && lastBroadcastMoveIds.get(roomCode) !== currentMoveId;
-  lastBroadcastMoveIds.set(roomCode, currentMoveId);
 
   scheduleBotTick(roomCode, moveJustBroadcast);
   scheduleAutoEndTurn(roomCode, moveJustBroadcast);
@@ -215,6 +287,7 @@ function detachClientFromRoom(meta: ClientMeta, explicitLeave: boolean): void {
           const autoTimer = autoEndTurnTimers.get(code);
           if (autoTimer) clearTimeout(autoTimer);
           autoEndTurnTimers.delete(code);
+          clearTurnTimeout(code);
           lastBroadcastMoveIds.delete(code);
           rooms.delete(code);
         }
@@ -253,8 +326,31 @@ async function startServer(): Promise<void> {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
+  const heartbeatInterval = setInterval(() => {
+    for (const meta of allClients) {
+      if (!meta.isAlive) {
+        allClients.delete(meta);
+        meta.ws.terminate();
+        continue;
+      }
+      meta.isAlive = false;
+      if (meta.ws.readyState === WebSocket.OPEN) {
+        meta.ws.ping();
+      }
+    }
+  }, 25_000);
+
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
+
   wss.on('connection', (ws) => {
-    const meta: ClientMeta = { ws, roomCode: null, playerId: null };
+    const meta: ClientMeta = { ws, roomCode: null, playerId: null, isAlive: true };
+    allClients.add(meta);
+
+    ws.on('pong', () => {
+      meta.isAlive = true;
+    });
 
     ws.on('message', (raw) => {
       let msg: ClientMessage;
@@ -361,6 +457,9 @@ async function startServer(): Promise<void> {
         case 'room:set_deck':
           result = setRoomDeck(room, pid, msg.deckId);
           break;
+        case 'room:update_settings':
+          result = updateRoomSettings(room, pid, msg.settings);
+          break;
         case 'room:add_bot':
           result = addBotToRoom(room, pid);
           break;
@@ -456,6 +555,7 @@ async function startServer(): Promise<void> {
     });
 
     ws.on('close', () => {
+      allClients.delete(meta);
       detachClientFromRoom(meta, false);
     });
   });
@@ -463,7 +563,10 @@ async function startServer(): Promise<void> {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

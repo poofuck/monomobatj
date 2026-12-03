@@ -10,6 +10,7 @@ import {
   formatMoney,
 } from '../shared/boardData';
 import { GameSnapshot } from '../shared/types';
+import { PWAInstallButton } from './PWAInstallButton';
 import { TokenIcon } from './TokenIcon';
 
 interface PauseModalProps {
@@ -107,6 +108,8 @@ export function PauseModal({
                 </button>
               )}
 
+              <PWAInstallButton compact />
+
               <button
                 type="button"
                 onClick={onLeave}
@@ -172,23 +175,25 @@ export function VictoryModal({
 
             {/* TIER 2: Tabular Standings */}
             <div className="rounded-xl border border-white/[0.08] overflow-hidden">
-              <div className="grid grid-cols-[20px_1fr_40px_76px] sm:grid-cols-[24px_1fr_54px_86px] gap-1.5 sm:gap-2 bg-white/[0.04] px-3 sm:px-3.5 py-1.5 text-[10px] font-semibold text-slate-400 border-b border-white/[0.08]">
+              <div className="grid grid-cols-[18px_minmax(64px,1fr)_34px_28px_52px_62px] sm:grid-cols-[22px_1fr_44px_38px_64px_76px] gap-1 bg-white/[0.04] px-2.5 sm:px-3.5 py-1.5 text-[10px] font-semibold text-slate-400 border-b border-white/[0.08]">
                 <span>#</span>
                 <span>Игрок</span>
+                <span className="text-right">Круги</span>
                 <span className="text-right">Акт.</span>
+                <span className="text-right">Аренда</span>
                 <span className="text-right">Капитал</span>
               </div>
               <div className="divide-y divide-white/[0.06]">
                 {snapshot.standings.map((row, idx) => (
                   <div
                     key={row.id}
-                    className={`grid grid-cols-[20px_1fr_40px_76px] sm:grid-cols-[24px_1fr_54px_86px] gap-1.5 sm:gap-2 items-center px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs ${
+                    className={`grid grid-cols-[18px_minmax(64px,1fr)_34px_28px_52px_62px] sm:grid-cols-[22px_1fr_44px_38px_64px_76px] gap-1 items-center px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-[10.5px] sm:text-xs ${
                       row.bankrupt ? 'opacity-45' : ''
                     }`}
                   >
                     <span className="font-mono-num text-slate-500 font-semibold">{idx + 1}</span>
-                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                      <TokenIcon name={row.name} color={row.color} size={17} />
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <TokenIcon name={row.name} color={row.color} size={16} />
                       <span
                         className={`truncate ${
                           idx === 0 ? 'font-extrabold text-white' : 'font-semibold text-slate-200'
@@ -197,8 +202,14 @@ export function VictoryModal({
                         {row.name}
                       </span>
                     </div>
+                    <span className="text-right font-mono-num font-semibold text-slate-200">
+                      {row.lapsPassed ?? 0}
+                    </span>
                     <span className="text-right font-mono-num text-slate-400">
                       {row.propertiesCount}
+                    </span>
+                    <span className="text-right font-mono-num text-[#6EE7B7] font-medium">
+                      +{formatMoney(row.rentCollected ?? 0)}
                     </span>
                     <span
                       className={`text-right font-mono-num ${

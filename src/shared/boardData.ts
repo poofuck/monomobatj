@@ -6,12 +6,23 @@ import {
   DeckId,
   DiceSkinId,
   PropertyGroup,
+  RoomSettings,
+  StartingBalanceOption,
   TileDefinition,
   TokenShape,
+  TurnTimerOption,
 } from './types';
 
 export const ECONOMY_SCALE = 10;
 export const STARTING_BALANCE = 1500 * ECONOMY_SCALE;
+export const STARTING_BALANCE_OPTIONS: readonly StartingBalanceOption[] = [10000, 15000, 20000];
+export const TURN_TIMER_OPTIONS: readonly TurnTimerOption[] = [0, 45, 60, 90];
+export const AUCTION_TURN_TIMEOUT_SEC = 20;
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
+  startingBalance: 15000,
+  turnTimerSec: 60,
+  lateGameEconomy: true,
+};
 export const GO_SALARY = 200 * ECONOMY_SCALE;
 export const GO_EXACT_BONUS = 100 * ECONOMY_SCALE;
 export const JAIL_BAIL = 50 * ECONOMY_SCALE;
@@ -53,9 +64,22 @@ export interface LateGameEconomyStatus {
 
 export function getLateGameEconomyStatus(
   startedAt: number | null,
-  now = Date.now()
+  now = Date.now(),
+  enabled = true
 ): LateGameEconomyStatus {
   const elapsedMs = startedAt === null ? 0 : Math.max(0, now - startedAt);
+  if (!enabled) {
+    return {
+      elapsedMs,
+      goBonusActive: true,
+      msUntilGoCutoff: GO_BONUS_CUTOFF_MS,
+      taxActive: false,
+      taxLevel: 0,
+      taxAmount: 0,
+      msUntilTaxStart: LATE_GAME_TAX_START_MS,
+      msUntilNextTaxStep: LATE_GAME_TAX_START_MS,
+    };
+  }
   const goBonusActive = elapsedMs < GO_BONUS_CUTOFF_MS;
   const msUntilGoCutoff = Math.max(0, GO_BONUS_CUTOFF_MS - elapsedMs);
   const taxActive = elapsedMs >= LATE_GAME_TAX_START_MS;
@@ -99,9 +123,10 @@ export function formatCountdownMMSS(ms: number): string {
 
 export function getStartTileCountdown(
   startedAt: number | null,
-  now = Date.now()
+  now = Date.now(),
+  enabled = true
 ): StartTileCountdown | null {
-  if (startedAt === null) return null;
+  if (!enabled || startedAt === null) return null;
   const elapsedMs = Math.max(0, now - startedAt);
   const msUntilGoCutoff = GO_BONUS_CUTOFF_MS - elapsedMs;
   if (msUntilGoCutoff > 0 && msUntilGoCutoff <= START_TIMER_WARNING_WINDOW_MS) {

@@ -234,6 +234,15 @@ export type TurnPhase =
 
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 
+export type StartingBalanceOption = 10000 | 15000 | 20000;
+export type TurnTimerOption = 0 | 45 | 60 | 90;
+
+export interface RoomSettings {
+  startingBalance: StartingBalanceOption;
+  turnTimerSec: TurnTimerOption;
+  lateGameEconomy: boolean;
+}
+
 export interface GameSnapshot {
   winnerId: string;
   winnerName: string;
@@ -246,6 +255,8 @@ export interface GameSnapshot {
     color: string;
     netWorth: number;
     propertiesCount: number;
+    lapsPassed: number;
+    rentCollected: number;
     bankrupt: boolean;
   }>;
 }
@@ -253,6 +264,8 @@ export interface GameSnapshot {
 export interface RoomState {
   code: string;
   deckId: DeckId;
+  settings: RoomSettings;
+  turnDeadlineAt: number | null;
   status: RoomStatus;
   hostId: string;
   players: Player[];
@@ -297,6 +310,7 @@ export type ClientMessage =
   | { type: 'room:reconnect'; roomCode: string; sessionId: string }
   | { type: 'room:leave' }
   | { type: 'room:set_deck'; deckId: DeckId }
+  | { type: 'room:update_settings'; settings: Partial<RoomSettings> }
   | { type: 'room:add_bot' }
   | { type: 'room:remove_bot'; botId: string }
   | { type: 'room:update_profile'; color: string; token: TokenShape }

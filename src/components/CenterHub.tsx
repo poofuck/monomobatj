@@ -1,6 +1,6 @@
 import { KeyboardEvent, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Lock, Send, X } from 'lucide-react';
+import { Lock, Menu, Send, X } from 'lucide-react';
 import { RoomState } from '../shared/types';
 import { useDragScroll } from '../hooks/useDragScroll';
 import { splitTextWithPlayerMentions } from '../utils/chatFormatting';
@@ -16,6 +16,7 @@ interface CenterHubProps {
   overlay?: ReactNode;
   compactMobile?: boolean;
   onSendChat: (text: string, recipientId?: string | null) => void;
+  onOpenPause?: () => void;
 }
 
 export function CenterHub({
@@ -29,6 +30,7 @@ export function CenterHub({
   overlay,
   compactMobile = false,
   onSendChat,
+  onOpenPause,
 }: CenterHubProps) {
   const [draft, setDraft] = useState('');
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -414,6 +416,19 @@ export function CenterHub({
                   }`}
                 >
                   <Send className={compactMobile ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
+                </button>
+              )}
+              {onOpenPause && (
+                <button
+                  type="button"
+                  data-testid="open-pause-menu"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onOpenPause}
+                  title="Меню и пауза (Esc)"
+                  aria-label="Меню и пауза"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#212733] border border-white/10 text-slate-400 hover:border-white/25 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Menu className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>

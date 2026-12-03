@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Clock,
   Dices,
   Gavel,
   KeyRound,
@@ -84,6 +85,7 @@ interface MonopolyBoardProps {
   onCancelKickVote: () => void;
   onSendChat: (text: string, recipientId?: string | null) => void;
   onRespondTrade: (tradeId: string, accept: boolean) => void;
+  onOpenPause?: () => void;
 }
 
 export function MonopolyBoard({
@@ -111,6 +113,7 @@ export function MonopolyBoard({
   onCancelKickVote,
   onSendChat,
   onRespondTrade,
+  onOpenPause,
 }: MonopolyBoardProps) {
   const layout = useViewportLayout();
   const boardHostRef = useRef<HTMLDivElement | null>(null);
@@ -156,12 +159,15 @@ export function MonopolyBoard({
   useEffect(() => {
     if (room.status !== 'playing' || !room.startedAt) return;
     setClockNowMs(Date.now());
-    const id = setInterval(() => setClockNowMs(Date.now()), 1000);
+    const id = setInterval(() => setClockNowMs(Date.now()), 500);
     return () => clearInterval(id);
-  }, [room.status, room.startedAt]);
+  }, [room.status, room.startedAt, room.turnDeadlineAt]);
 
+  const lateGameEnabled = room.settings?.lateGameEconomy ?? true;
   const startTileCountdown =
-    room.status === 'playing' ? getStartTileCountdown(room.startedAt, clockNowMs) : null;
+    room.status === 'playing'
+      ? getStartTileCountdown(room.startedAt, clockNowMs, lateGameEnabled)
+      : null;
 
   const tiles = getBoardTiles(room.deckId);
   const currentPlayer = room.players[room.currentTurnIndex] ?? null;
@@ -372,7 +378,38 @@ export function MonopolyBoard({
   const cardPad = isCompact ? 'px-2.5 py-1.5' : 'px-3 py-2.5';
   const cardFooterPad = isCompact ? 'px-2 py-1.5' : 'px-2.5 py-2';
 
-  const renderRollButton = (label = 'Бросить кубики', extraClass = 'w-full') => (
+  const turnSecondsLeft =
+    room.status === 'playing' &&
+    typeof room.turnDeadlineAt === 'number' &&
+    !isAnimating
+      ? Math.max(0, Math.ceil((room.turnDeadlineAt - clockNowMs) / 1000))
+      : null;
+  const isTurnTimerUrgent = turnSecondsLeft !== null && turnSecondsLeft <= 10;
+
+  const renderTurnTimerBadge = (tone: 'dark' | 'light' = 'dark') => {
+    if (turnSecondsLeft === null) return null;
+    const urgentClass =
+      tone === 'light'
+        ? 'bg-[#B24A4A] text-white'
+        : 'bg-[#C95B5B]/25 text-[#FCA5A5] border border-[#C95B5B]/45';
+    const normalClass =
+      tone === 'light'
+        ? 'bg-slate-900/12 text-slate-700'
+        : 'bg-white/[0.08] text-slate-300 border border-white/10';
+    return (
+      <span
+        data-testid="turn-timer-badge"
+        className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none shrink-0 ${
+          isTurnTimerUrgent ? urgentClass : normalClass
+        }`}
+      >
+        <Clock className="w-3 h-3 shrink-0" />
+        <span>{turnSecondsLeft}с</span>
+      </span>
+    );
+  };
+
+  const renderRollButton = (label = 'Бросить кубики', extraClass = 'w-full', withTimer = true) => (
     <motion.button
       type="button"
       whileTap={{ scale: 0.98 }}
@@ -382,9 +419,10 @@ export function MonopolyBoard({
           ? 'Бросить кубики: дубль сразу выпустит из тюрьмы бесплатно'
           : 'Бросить кубики'
       }
-      className={`${extraClass} ${primaryBtnSize} rounded-xl bg-slate-100 text-slate-950 font-extrabold hover:bg-white disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap shadow-[0_2px_12px_rgba(0,0,0,0.3)]`}
+      className={`${extraClass} ${primaryBtnSize} inline-flex items-center justify-center gap-2 rounded-xl bg-slate-100 text-slate-950 font-extrabold hover:bg-white disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap shadow-[0_2px_12px_rgba(0,0,0,0.3)]`}
     >
-      {label}
+      <span className="truncate">{label}</span>
+      {withTimer && renderTurnTimerBadge('light')}
     </motion.button>
   );
 
@@ -415,9 +453,12 @@ export function MonopolyBoard({
           className="pointer-events-auto shrink-0 overflow-hidden rounded-2xl border border-[#C95B5B]/55 bg-[#212733]/95 backdrop-blur-sm shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
         >
           <div className={cardPad}>
-            <div className="flex items-center justify-between text-xs lg:text-[13.5px] font-bold text-[#FCA5A5]">
+            <div className="flex items-center justify-between gap-2 text-xs lg:text-[13.5px] font-bold text-[#FCA5A5]">
               <span className="truncate">{debt?.reason ? `Оплата: ${debt.reason}` : 'Долг'}</span>
-              <span className="font-mono-num shrink-0">−{formatMoney(debt?.amount ?? 0)}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {renderTurnTimerBadge('dark')}
+                <span className="font-mono-num">−{formatMoney(debt?.amount ?? 0)}</span>
+              </div>
             </div>
             <div
               className={`mt-1 text-[11px] lg:text-xs leading-snug ${
@@ -499,9 +540,12 @@ export function MonopolyBoard({
                 </div>
               </div>
             </div>
-            <span className="text-sm lg:text-base font-extrabold font-mono-num text-white shrink-0">
-              {formatMoney(auction.highestBid)}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {renderTurnTimerBadge('dark')}
+              <span className="text-sm lg:text-base font-extrabold font-mono-num text-white">
+                {formatMoney(auction.highestBid)}
+              </span>
+            </div>
           </div>
           {isMyAuctionTurn && (
             <div className={`relative z-10 flex items-center gap-2 border-t border-white/[0.08] bg-white/[0.03] ${cardFooterPad}`}>
@@ -569,6 +613,7 @@ export function MonopolyBoard({
                 )}
               </div>
             </div>
+            {renderTurnTimerBadge('dark')}
           </div>
           <div className={`relative z-10 flex items-center gap-2 border-t border-white/[0.08] bg-white/[0.03] ${cardFooterPad}`}>
             <motion.button
@@ -616,9 +661,12 @@ export function MonopolyBoard({
                 <Dices className="w-4 h-4 text-[#D69B66]" />
                 Аукцион
               </span>
-              <span className="font-mono-num font-bold text-slate-400">
-                {diceBetPicks.length}/3
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {renderTurnTimerBadge('dark')}
+                <span className="font-mono-num font-bold text-slate-400">
+                  {diceBetPicks.length}/3
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-6 gap-1.5">
@@ -693,11 +741,14 @@ export function MonopolyBoard({
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           className="pointer-events-auto shrink-0 overflow-hidden rounded-2xl border border-white/12 bg-[#212733]/95 backdrop-blur-sm shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
         >
-          <div className="flex items-center justify-between px-3 py-2 text-[11px] lg:text-xs">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] lg:text-xs">
             <span className="font-bold text-slate-100">Выход из тюрьмы</span>
-            <span className="font-mono-num text-slate-400">
-              Попытка {Math.min(3, (me.jailTurns ?? 0) + 1)}/3
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {renderTurnTimerBadge('dark')}
+              <span className="font-mono-num text-slate-400">
+                Попытка {Math.min(3, (me.jailTurns ?? 0) + 1)}/3
+              </span>
+            </div>
           </div>
           <div
             data-testid="jail-roll-row"
@@ -726,7 +777,7 @@ export function MonopolyBoard({
                 <span>По карте</span>
               </button>
             )}
-            {renderRollButton(isCompact ? 'Бросить' : 'Бросить кубики', 'flex-1 min-w-0 truncate')}
+            {renderRollButton(isCompact ? 'Бросить' : 'Бросить кубики', 'flex-1 min-w-0 truncate', false)}
           </div>
         </motion.div>
       )}
@@ -1272,6 +1323,7 @@ export function MonopolyBoard({
                 />
               }
               onSendChat={onSendChat}
+              onOpenPause={onOpenPause}
             />
           )}
         </div>

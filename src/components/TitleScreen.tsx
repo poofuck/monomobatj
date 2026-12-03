@@ -2,7 +2,9 @@ import { FormEvent, useRef, useState } from 'react';
 import { ArrowRight, Play, Users } from 'lucide-react';
 import { DeckId } from '../shared/types';
 import { loadSavedPlayerName, savePlayerName } from '../utils/playerNameStorage';
+import { parseInviteRoomCode, stripInviteRoomParam } from '../utils/inviteLink';
 import { AnimatedCardsBackdrop } from './AnimatedCardsBackdrop';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   connected: boolean;
@@ -15,15 +17,33 @@ function sanitizeRoomCode(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6);
 }
 
+function readInitialInviteCode(): string {
+  if (typeof window === 'undefined') return '';
+  return parseInviteRoomCode(window.location.search) ?? '';
+}
+
+function clearInviteParamFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = stripInviteRoomParam(
+    window.location.pathname,
+    window.location.search,
+    window.location.hash
+  );
+  if (cleaned !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(null, '', cleaned);
+  }
+}
+
 export function TitleScreen({
   connected,
   error,
   onCreateRoom,
   onJoinRoom,
 }: TitleScreenProps) {
-  const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [initialInviteCode] = useState<string>(() => readInitialInviteCode());
+  const [mode, setMode] = useState<'create' | 'join'>(() => (initialInviteCode ? 'join' : 'create'));
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
-  const [roomCode, setRoomCode] = useState('');
+  const [roomCode, setRoomCode] = useState<string>(() => initialInviteCode);
   const [validationError, setValidationError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -49,9 +69,11 @@ export function TitleScreen({
         return;
       }
       setValidationError(null);
+      clearInviteParamFromUrl();
       onJoinRoom(cleanCode, savedName);
     } else {
       setValidationError(null);
+      clearInviteParamFromUrl();
       onCreateRoom(savedName, 'default', false);
     }
   };
@@ -60,6 +82,7 @@ export function TitleScreen({
     const trimmedName = playerName.trim() || loadSavedPlayerName();
     const savedName = savePlayerName(trimmedName) || trimmedName;
     setValidationError(null);
+    clearInviteParamFromUrl();
     onCreateRoom(savedName, 'default', true);
   };
 
@@ -224,6 +247,8 @@ export function TitleScreen({
               <Play className="w-3.5 h-3.5 shrink-0" />
               <span>Играть с ботом</span>
             </button>
+
+            <PWAInstallButton />
           </div>
         </form>
       </section>
