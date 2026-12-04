@@ -16,6 +16,7 @@ import { TokenIcon } from './TokenIcon';
 interface PauseModalProps {
   open: boolean;
   isHost: boolean;
+  pausedByName?: string | null;
   onResume: () => void;
   onRestart: () => void;
   onLeave: () => void;
@@ -24,6 +25,7 @@ interface PauseModalProps {
 export function PauseModal({
   open,
   isHost,
+  pausedByName,
   onResume,
   onRestart,
   onLeave,
@@ -48,13 +50,21 @@ export function PauseModal({
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[350px] sm:max-w-[412px] max-h-[88dvh] overflow-y-auto minimal-scroll rounded-[18px] sm:rounded-[22px] bg-[#212733] border border-white/12 p-4 sm:p-6 shadow-[0_24px_64px_rgba(0,0,0,0.55)] space-y-3.5 sm:space-y-5"
+            className="w-full max-w-[292px] sm:max-w-[356px] max-h-[84dvh] overflow-y-auto minimal-scroll rounded-[16px] sm:rounded-[20px] bg-[#212733] border border-white/12 p-3.5 sm:p-5 shadow-[0_24px_64px_rgba(0,0,0,0.55)] space-y-3 sm:space-y-4"
           >
             <div>
               <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-100">
                 Пауза
               </h2>
-              <p className="hidden sm:block mt-0.5 text-[11.5px] text-slate-400">
+              <p
+                data-testid="pause-status-text"
+                className="mt-0.5 text-[11.5px] sm:text-xs font-medium text-amber-200/90"
+              >
+                {pausedByName
+                  ? `${pausedByName} поставил игру на паузу · таймеры остановлены для всех`
+                  : 'Таймеры и ходы остановлены для всех игроков'}
+              </p>
+              <p className="hidden sm:block mt-1 text-[11px] text-slate-400">
                 Пробел — ход · M — звук · Esc — пауза
               </p>
             </div>
@@ -71,10 +81,10 @@ export function PauseModal({
                 },
                 {
                   term: 'Филиалы',
-                  desc: 'Полная отрасль ×2 аренда. До 1 филиала в отрасли за ход.',
+                  desc: 'Собранная отрасль открывает постройку. До 1 филиала в отрасли за ход.',
                 },
                 {
-                  term: 'Аукцион',
+                  term: 'Джекпот',
                   desc: `1–3 числа на кубике: +${formatMoney(DICE_BET_REWARDS[1])} / +${formatMoney(DICE_BET_REWARDS[2])} / +${formatMoney(DICE_BET_REWARDS[3])}, промах −${formatMoney(DICE_BET_STAKE)}.`,
                 },
               ].map((row) => (
@@ -97,10 +107,7 @@ export function PauseModal({
               {isHost && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onRestart();
-                    onResume();
-                  }}
+                  onClick={onRestart}
                   className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-semibold text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -154,7 +161,7 @@ export function VictoryModal({
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-[356px] sm:max-w-[440px] max-h-[88dvh] overflow-y-auto minimal-scroll rounded-[18px] sm:rounded-[22px] bg-[#212733] border border-white/12 p-4 sm:p-6 shadow-[0_24px_64px_rgba(0,0,0,0.55)] space-y-4 sm:space-y-5"
+            className="w-full max-w-[308px] sm:max-w-[388px] max-h-[84dvh] overflow-y-auto minimal-scroll rounded-[16px] sm:rounded-[20px] bg-[#212733] border border-white/12 p-3.5 sm:p-5 shadow-[0_24px_64px_rgba(0,0,0,0.55)] space-y-3.5 sm:space-y-4"
           >
             {/* TIER 1: Winner Hero */}
             <div className="text-center">

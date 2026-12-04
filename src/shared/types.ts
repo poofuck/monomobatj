@@ -261,11 +261,30 @@ export interface GameSnapshot {
   }>;
 }
 
+export interface PendingDebt {
+  debtorId: string;
+  creditorId: string | null;
+  amount: number;
+  isRent?: boolean;
+  requireFullPayment?: boolean;
+  reason?: string;
+  /** Exact split when debt involves multiple creditors and/or the Bank (key '__bank__' = Bank) */
+  creditorShares?: Record<string, number>;
+}
+
+export interface GamePauseState {
+  pausedByPlayerId: string;
+  pausedByName: string;
+  pausedAt: number;
+  remainingTurnMs: number | null;
+}
+
 export interface RoomState {
   code: string;
   deckId: DeckId;
   settings: RoomSettings;
   turnDeadlineAt: number | null;
+  pause: GamePauseState | null;
   status: RoomStatus;
   hostId: string;
   players: Player[];
@@ -284,16 +303,8 @@ export interface RoomState {
   recentDeltas: MoneyDelta[];
   startedAt: number | null;
   finishedSnapshot: GameSnapshot | null;
-  pendingDebt: {
-    debtorId: string;
-    creditorId: string | null;
-    amount: number;
-    isRent?: boolean;
-    requireFullPayment?: boolean;
-    reason?: string;
-    /** Exact split when debt involves multiple creditors and/or the Bank (key 'bank' = Bank) */
-    creditorShares?: Record<string, number>;
-  } | null;
+  pendingDebt: PendingDebt | null;
+  pendingDebtQueue?: PendingDebt[];
   chanceDeck?: string[];
   chestDeck?: string[];
   builtGroupsThisTurn?: PropertyGroup[];
@@ -316,6 +327,8 @@ export type ClientMessage =
   | { type: 'room:update_profile'; color: string; token: TokenShape }
   | { type: 'game:start' }
   | { type: 'game:restart' }
+  | { type: 'game:pause' }
+  | { type: 'game:resume' }
   | { type: 'game:roll' }
   | { type: 'game:buy' }
   | { type: 'game:start_auction' }

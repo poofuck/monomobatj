@@ -37,6 +37,8 @@ export default function App() {
     joinRoom,
     leaveRoom,
     updateSettings,
+    pauseGame,
+    resumeGame,
   } = useMonopolySocket();
 
   const [selectedTileIndex, setSelectedTileIndex] = useState<number | null>(null);
@@ -48,9 +50,9 @@ export default function App() {
   const [tradeRequestProps, setTradeRequestProps] = useState<number[]>([]);
   const [tradeBoardHint, setTradeBoardHint] = useState<string | null>(null);
   const [chatRecipientId, setChatRecipientId] = useState<string | null>(null);
-  const [paused, setPaused] = useState(false);
   const [soundMode, setSoundMode] = useState<SoundMode>(() => soundFx.getMode());
   const autoStartedRef = useRef(false);
+  const paused = room?.status === 'playing' && Boolean(room.pause);
 
   const resetTradeDraft = () => {
     setTradeOfferCash(0);
@@ -187,19 +189,25 @@ export default function App() {
       if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
         e.preventDefault();
-        if (selectedTileIndex !== null) {
+        if (paused) {
+          resumeGame();
+        } else if (selectedTileIndex !== null) {
           setSelectedTileIndex(null);
         } else if (tradeOpen) {
           closeTrade();
         } else {
-          setPaused((prev) => !prev);
+          pauseGame();
         }
         return;
       }
 
       if (e.key.toLowerCase() === 'p' && !tradeOpen) {
         e.preventDefault();
-        setPaused((prev) => !prev);
+        if (paused) {
+          resumeGame();
+        } else {
+          pauseGame();
+        }
         return;
       }
 
@@ -238,6 +246,8 @@ export default function App() {
     anim.hoppingPlayerId,
     anim.isMoveInProgress,
     createRoom,
+    pauseGame,
+    resumeGame,
     send,
   ]);
 
@@ -246,7 +256,6 @@ export default function App() {
   };
 
   const handleLeave = () => {
-    setPaused(false);
     setSelectedTileIndex(null);
     setTradeOpen(false);
     resetTradeDraft();
@@ -407,6 +416,15 @@ export default function App() {
       )
     : null;
 
+  const portraitBoardSlotPx = !layout.isSidebarLeft
+    ? Math.floor(
+        Math.min(
+          viewport.width,
+          Math.max(250, viewport.height - (sidebarCardsLayout.isSplitPortrait ? 108 : 60))
+        )
+      )
+    : null;
+
   return (
     <div
       data-layout-mode={layout.mode}
@@ -417,7 +435,7 @@ export default function App() {
                 ? 'gap-1.5 p-1 pl-[max(4px,env(safe-area-inset-left))] pr-[max(4px,env(safe-area-inset-right))]'
                 : 'gap-3 p-2.5'
             }`
-          : 'relative flex flex-col h-[100dvh] w-screen items-stretch justify-start gap-1.5 overflow-hidden bg-[#181C24] p-0 pt-[max(4px,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)]'
+          : 'relative flex flex-col h-[100dvh] w-screen items-center justify-center gap-2 overflow-hidden bg-[#181C24] p-0 pt-[max(4px,env(safe-area-inset-top))] pb-[max(4px,env(safe-area-inset-bottom))]'
       }
     >
       <PlayerSidebar
@@ -434,12 +452,14 @@ export default function App() {
         style={
           leftSidebarBoardSlotPx !== null
             ? { width: leftSidebarBoardSlotPx, height: leftSidebarBoardSlotPx }
+            : portraitBoardSlotPx !== null
+            ? { width: portraitBoardSlotPx, height: portraitBoardSlotPx }
             : undefined
         }
         className={
           layout.isSidebarLeft
             ? 'relative flex shrink-0 min-h-0 min-w-0 items-center justify-center overflow-hidden'
-            : 'relative flex flex-1 min-h-0 h-full w-full items-center justify-center min-w-0 overflow-hidden'
+            : 'relative flex shrink-0 min-h-0 min-w-0 items-center justify-center overflow-hidden'
         }
       >
         <MonopolyBoard
@@ -458,7 +478,6 @@ export default function App() {
           onAuctionPass={() => send({ type: 'game:auction_pass' })}
           onPlayDiceBet={(picks) => send({ type: 'game:dice_bet_play', picks })}
           onSkipDiceBet={() => send({ type: 'game:dice_bet_skip' })}
-          onEndTurn={() => send({ type: 'game:end_turn' })}
           onPayJail={() => send({ type: 'game:pay_jail' })}
           onUseJailCard={() => send({ type: 'game:use_jail_card' })}
           onPayDebt={() => send({ type: 'game:pay_debt' })}
@@ -471,7 +490,7 @@ export default function App() {
           onRespondTrade={(tradeId, accept) =>
             send({ type: 'trade:respond', tradeId, accept })
           }
-          onOpenPause={() => setPaused(true)}
+          onOpenPause={pauseGame}
         />
 
         {reconnectingBanner}
@@ -520,7 +539,7 @@ export default function App() {
         onStartAuction={() => send({ type: 'game:start_auction' })}
         onOpenPause={() => {
           setSelectedTileIndex(null);
-          setPaused(true);
+          pauseGame();
         }}
       />
 
@@ -528,7 +547,8 @@ export default function App() {
       <PauseModal
         open={paused}
         isHost={isHost}
-        onResume={() => setPaused(false)}
+        pausedByName={room.pause?.pausedByName ?? null}
+        onResume={resumeGame}
         onRestart={() => send({ type: 'game:restart' })}
         onLeave={handleLeave}
       />

@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   addBotToRoom,
   addPlayerToRoom,
+  assignTurnOrderColors,
   buildHouse,
   buyCurrentProperty,
   cancelKickVote,
@@ -18,6 +19,7 @@ import {
   getVisibleRoomStateForPlayer,
   mortgageProperty,
   passAuction,
+  pauseGame,
   payJailBail,
   payPendingDebt,
   placeAuctionBid,
@@ -28,6 +30,7 @@ import {
   removeBotFromRoom,
   resolveTurnTimeout,
   respondTrade,
+  resumeGame,
   rollDice,
   runBotStep,
   sellHouse,
@@ -84,9 +87,13 @@ function clearTurnTimeout(roomCode: string): void {
   turnTimeoutPhaseKeys.delete(roomCode);
 }
 
-function syncTurnTimeout(roomCode: string, moveJustBroadcast = false): void {
+function syncTurnTimeout(
+  roomCode: string,
+  moveJustBroadcast = false,
+  overrideRemainingMs?: number | null
+): void {
   const room = rooms.get(roomCode);
-  if (!room || room.status !== 'playing') {
+  if (!room || room.status !== 'playing' || room.pause) {
     clearTurnTimeout(roomCode);
     if (room) room.turnDeadlineAt = null;
     return;
@@ -101,17 +108,27 @@ function syncTurnTimeout(roomCode: string, moveJustBroadcast = false): void {
   }
 
   const prevKey = turnTimeoutPhaseKeys.get(roomCode);
-  if (prevKey === actor.phaseKey && room.turnDeadlineAt && room.turnDeadlineAt > Date.now() + 200) {
+  if (
+    overrideRemainingMs === undefined &&
+    prevKey === actor.phaseKey &&
+    room.turnDeadlineAt &&
+    room.turnDeadlineAt > Date.now() + 200
+  ) {
     return;
   }
 
   clearTurnTimeout(roomCode);
-  let totalMs = (actor.isAuction ? AUCTION_TURN_TIMEOUT_SEC : timerSec) * 1000;
-  if (moveJustBroadcast && room.lastMove) {
-    const mover = room.players.find((p) => p.id === room.lastMove?.playerId);
-    const isJailTeleport = Boolean(room.lastMove.isTeleport && mover?.inJail);
-    const timing = computeMoveAnimationTiming(room.lastMove, isJailTeleport);
-    totalMs += timing.landingMs + 250;
+  let totalMs: number;
+  if (typeof overrideRemainingMs === 'number' && overrideRemainingMs > 0) {
+    totalMs = Math.max(1000, overrideRemainingMs);
+  } else {
+    totalMs = (actor.isAuction ? AUCTION_TURN_TIMEOUT_SEC : timerSec) * 1000;
+    if (moveJustBroadcast && room.lastMove) {
+      const mover = room.players.find((p) => p.id === room.lastMove?.playerId);
+      const isJailTeleport = Boolean(room.lastMove.isTeleport && mover?.inJail);
+      const timing = computeMoveAnimationTiming(room.lastMove, isJailTeleport);
+      totalMs += timing.landingMs + 250;
+    }
   }
 
   const deadline = Date.now() + totalMs;
@@ -123,7 +140,7 @@ function syncTurnTimeout(roomCode: string, moveJustBroadcast = false): void {
     turnTimeoutTimers.delete(roomCode);
     turnTimeoutPhaseKeys.delete(roomCode);
     const liveRoom = rooms.get(roomCode);
-    if (!liveRoom || liveRoom.status !== 'playing') return;
+    if (!liveRoom || liveRoom.status !== 'playing' || liveRoom.pause) return;
     const liveActor = getActiveHumanTurnActor(liveRoom);
     if (!liveActor || liveActor.phaseKey !== expectedPhaseKey) return;
     const resolved = resolveTurnTimeout(liveRoom);
@@ -135,7 +152,7 @@ function syncTurnTimeout(roomCode: string, moveJustBroadcast = false): void {
   turnTimeoutTimers.set(roomCode, timer);
 }
 
-function broadcastRoomState(roomCode: string): void {
+function broadcastRoomState(roomCode: string, overrideRemainingTurnMs?: number | null): void {
   const room = rooms.get(roomCode);
   const clients = roomClients.get(roomCode);
   if (!room || !clients) return;
@@ -145,7 +162,7 @@ function broadcastRoomState(roomCode: string): void {
     currentMoveId !== null && lastBroadcastMoveIds.get(roomCode) !== currentMoveId;
   lastBroadcastMoveIds.set(roomCode, currentMoveId);
 
-  syncTurnTimeout(roomCode, moveJustBroadcast);
+  syncTurnTimeout(roomCode, moveJustBroadcast, overrideRemainingTurnMs);
 
   for (const client of clients) {
     if (client.playerId) {
@@ -168,12 +185,12 @@ function scheduleAutoEndTurn(roomCode: string, moveJustBroadcast = false): void 
     autoEndTurnTimers.delete(roomCode);
   }
   const room = rooms.get(roomCode);
-  if (!room || room.status !== 'playing') return;
+  if (!room || room.status !== 'playing' || room.pause) return;
   if (room.turnPhase !== 'awaiting_end_turn') return;
 
   const current = room.players[room.currentTurnIndex];
   if (!current || current.bankrupt || current.isBot) return;
-  if (room.pendingDebt && room.pendingDebt.debtorId === current.id) return;
+  if (room.pendingDebt) return;
 
   let delay = 420;
   if (moveJustBroadcast && room.lastMove) {
@@ -195,11 +212,11 @@ function scheduleAutoEndTurn(roomCode: string, moveJustBroadcast = false): void 
   const timer = setTimeout(() => {
     autoEndTurnTimers.delete(roomCode);
     const liveRoom = rooms.get(roomCode);
-    if (!liveRoom || liveRoom.status !== 'playing') return;
+    if (!liveRoom || liveRoom.status !== 'playing' || liveRoom.pause) return;
     if (liveRoom.turnPhase !== 'awaiting_end_turn') return;
     const liveCurrent = liveRoom.players[liveRoom.currentTurnIndex];
     if (!liveCurrent || liveCurrent.id !== expectedPlayerId || liveCurrent.isBot) return;
-    if (liveRoom.pendingDebt && liveRoom.pendingDebt.debtorId === liveCurrent.id) return;
+    if (liveRoom.pendingDebt) return;
     const res = endTurn(liveRoom, liveCurrent.id);
     if (res.ok) {
       broadcastRoomState(roomCode);
@@ -216,7 +233,7 @@ function scheduleBotTick(roomCode: string, moveJustBroadcast = false): void {
     botTimers.delete(roomCode);
   }
   const room = rooms.get(roomCode);
-  if (!room || room.status !== 'playing') return;
+  if (!room || room.status !== 'playing' || room.pause) return;
 
   const hasPendingBotTrade = room.trades.some(
     (t) => t.status === 'pending' && room.players.some((p) => p.id === t.toPlayerId && p.isBot)
@@ -225,10 +242,14 @@ function scheduleBotTick(roomCode: string, moveJustBroadcast = false): void {
     room.turnPhase === 'awaiting_auction' &&
     room.auction !== null &&
     room.players.some((p) => p.id === room.auction?.currentTurnBidderId && p.isBot);
+  const isBotDebtor = Boolean(
+    room.pendingDebt &&
+      room.players.some((p) => p.id === room.pendingDebt?.debtorId && p.isBot && !p.bankrupt)
+  );
   const current = room.players[room.currentTurnIndex];
-  const isBotTurn = Boolean(current?.isBot && !current.bankrupt);
+  const isBotTurn = Boolean(!room.pendingDebt && current?.isBot && !current.bankrupt);
 
-  if (!hasPendingBotTrade && !isBotAuctionTurn && !isBotTurn) return;
+  if (!hasPendingBotTrade && !isBotAuctionTurn && !isBotDebtor && !isBotTurn) return;
 
   // Give human players time to watch dice, pawn hops, and hear ordered landing cues
   const delay = computeBotActionDelayMs(room, moveJustBroadcast);
@@ -236,7 +257,7 @@ function scheduleBotTick(roomCode: string, moveJustBroadcast = false): void {
   const timer = setTimeout(() => {
     botTimers.delete(roomCode);
     const liveRoom = rooms.get(roomCode);
-    if (!liveRoom || liveRoom.status !== 'playing') return;
+    if (!liveRoom || liveRoom.status !== 'playing' || liveRoom.pause) return;
     const acted = runBotStep(liveRoom);
     if (acted) {
       broadcastRoomState(roomCode);
@@ -263,6 +284,7 @@ function detachClientFromRoom(meta: ClientMeta, explicitLeave: boolean): void {
     if (player) {
       if (explicitLeave && room.status === 'lobby') {
         room.players = room.players.filter((p) => p.id !== meta.playerId);
+        assignTurnOrderColors(room.players);
         pushEventMessage(room, `${player.name} покинул комнату.`);
         if (room.hostId === meta.playerId) {
           const nextHuman = room.players.find((p) => !p.isBot);
@@ -293,7 +315,16 @@ function detachClientFromRoom(meta: ClientMeta, explicitLeave: boolean): void {
         }
       }, 10 * 60 * 1000);
     } else {
-      broadcastRoomState(code);
+      let restoredTurnMs: number | null | undefined;
+      if (
+        room.status === 'playing' &&
+        room.pause &&
+        room.pause.pausedByPlayerId === meta.playerId
+      ) {
+        const resumeRes = resumeGame(room, null);
+        restoredTurnMs = resumeRes.restoredTurnMs ?? null;
+      }
+      broadcastRoomState(code, restoredTurnMs);
     }
   }
 
@@ -473,6 +504,21 @@ async function startServer(): Promise<void> {
         case 'game:restart':
           result = startGame(room, pid);
           break;
+        case 'game:pause':
+          result = pauseGame(room, pid);
+          break;
+        case 'game:resume': {
+          const resumeRes = resumeGame(room, pid);
+          if (!resumeRes.ok) {
+            sendToClient(ws, {
+              type: 'error',
+              message: resumeRes.error ?? 'Действие недоступно.',
+            });
+            return;
+          }
+          broadcastRoomState(room.code, resumeRes.restoredTurnMs ?? null);
+          return;
+        }
         case 'game:roll':
           result = rollDice(room, pid);
           break;

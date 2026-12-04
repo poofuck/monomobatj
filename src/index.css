@@ -48,20 +48,6 @@
   -webkit-backface-visibility: hidden;
 }
 
-/* 3D Card Flip Helpers */
-.card-perspective {
-  perspective: 900px;
-}
-
-.card-3d {
-  transform-style: preserve-3d;
-}
-
-.card-face {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
 /* Subtle architectural scrollbar */
 .minimal-scroll::-webkit-scrollbar {
   width: 5px;
@@ -89,17 +75,6 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-/* Mortgaged diagonal hatch */
-.mortgaged-pattern {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent,
-    transparent 5px,
-    rgba(15, 23, 42, 0.08) 5px,
-    rgba(15, 23, 42, 0.08) 10px
-  );
 }
 
 /* Title screen gentle vertical & mobile horizontal corporate card showcase */

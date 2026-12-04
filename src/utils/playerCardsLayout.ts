@@ -121,9 +121,9 @@ export function computeLeftSidebarWidthPx(
   isLandscapeCompact: boolean
 ): number {
   if (sidebarColumns === 2) {
-    return isLandscapeCompact ? 154 : 196;
+    return isLandscapeCompact ? 144 : 196;
   }
-  return isLandscapeCompact ? 84 : 106;
+  return isLandscapeCompact ? 76 : 106;
 }
 
 /**

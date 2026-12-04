@@ -11,10 +11,15 @@ import {
   toggleTradeTileIndex,
 } from './tradePreview';
 
+const IDENTITY_SHUFFLE_RNG = {
+  die: () => 1,
+  pick: (len: number) => Math.max(0, len - 1),
+};
+
 test('computePostTradePreview reflects swapped ownership and detects newly formed monopolies', () => {
   const room = createRoom('TRD1', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
 
   // Brown sector is tiles 1 & 3; Light-blue sector is tiles 6, 8, 9
@@ -37,7 +42,7 @@ test('computePostTradePreview reflects swapped ownership and detects newly forme
 test('computeLiquidationPotential calculates recoverable cash from branches and unmortgaged assets', () => {
   const room = createRoom('LIQ1', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // Tile 1 ($6 000, houseCost $5 000) with 2 branches -> 2*2500 + 3000 = $8 000
   room.properties[1].ownerId = 'p1';
@@ -55,7 +60,7 @@ test('computeLiquidationPotential calculates recoverable cash from branches and 
 test('board-tile trade selection toggles owned/partner assets, flags branch-locked sectors, and computes visual states', () => {
   const room = createRoom('TRD2', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
 
   room.properties[1].ownerId = 'p1';
@@ -116,7 +121,7 @@ test('board-tile trade selection toggles owned/partner assets, flags branch-lock
 test('evaluateTradeBalance enforces min/max 2x ratio across cash and assets', () => {
   const room = createRoom('BAL1', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
   room.properties[1].ownerId = 'p1'; // $6 000
   room.properties[6].ownerId = botId; // $10 000

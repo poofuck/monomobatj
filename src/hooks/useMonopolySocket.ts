@@ -642,6 +642,14 @@ export function useMonopolySocket() {
     [send]
   );
 
+  const pauseGameAction = useCallback(() => {
+    send({ type: 'game:pause' });
+  }, [send]);
+
+  const resumeGameAction = useCallback(() => {
+    send({ type: 'game:resume' });
+  }, [send]);
+
   return {
     connected,
     room,
@@ -655,5 +663,7 @@ export function useMonopolySocket() {
     leaveRoom: leaveRoomAction,
     updateProfile,
     updateSettings,
+    pauseGame: pauseGameAction,
+    resumeGame: resumeGameAction,
   };
 }

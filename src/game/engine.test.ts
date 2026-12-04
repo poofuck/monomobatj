@@ -20,14 +20,17 @@ import {
   isTileTradable,
   mortgageProperty,
   passAuction,
+  pauseGame,
   payJailBail,
   payPendingDebt,
   placeAuctionBid,
   playDiceBet,
   proposeTrade,
   pushChatMessage,
+  removeBotFromRoom,
   resolveTurnTimeout,
   respondTrade,
+  resumeGame,
   rollDice,
   runBotStep,
   sellHouse,
@@ -52,6 +55,7 @@ import {
   GO_BONUS_CUTOFF_MS,
   GO_EXACT_BONUS,
   GO_SALARY,
+  GROUP_META,
   JAIL_BAIL,
   KICK_VOTE_COOLDOWN_MS,
   LATE_GAME_TAX_BASE,
@@ -85,10 +89,15 @@ function fixedRng(diceSeq: number[], pickSeq: number[] = [0]): EngineRng {
   };
 }
 
+const IDENTITY_SHUFFLE_RNG: EngineRng = {
+  die: () => 1,
+  pick: (len: number) => Math.max(0, len - 1),
+};
+
 function setupTwoPlayerGame() {
   const state = createRoom('ABCD', 'p1', 'Алиса', 'corp_world_cis');
   addPlayerToRoom(state, 'p2', 'Борис');
-  const started = startGame(state, 'p1');
+  const started = startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
   assert.equal(started.ok, true);
   return state;
 }
@@ -153,7 +162,8 @@ test('getTileActionInfo enforces sector monopoly, even branch building, and mort
   const monopolyInfo = getTileActionInfo(state, 'p1', 1);
   assert.equal(monopolyInfo.hasMonopoly, true);
   assert.equal(monopolyInfo.canBuild, true);
-  assert.equal(monopolyInfo.currentRent, 4 * ECONOMY_SCALE);
+  // Regular monopolies have no ×2 rent bonus without branches (base rent remains $20)
+  assert.equal(monopolyInfo.currentRent, 2 * ECONOMY_SCALE);
 
   // Build 1 branch on tile 1
   assert.equal(buildHouse(state, 'p1', 1).ok, true);
@@ -240,7 +250,7 @@ test('auction excludes initiator, starts at card price from next player, enforce
   const state = createRoom('AU3P', 'p1', 'Алиса', 'default');
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // Roll 1 + 2 = 3 -> Tile 3 ($600). p1 sends to auction -> p1 is NOT asked again!
   rollDice(state, 'p1', fixedRng([1, 2]));
@@ -397,7 +407,7 @@ test('move_nearest applies 2x airline rent and 10x utility dice rent, and pay_al
   assert.equal(state.players[0].balance, p1Start - 50 * ECONOMY_SCALE);
   assert.equal(state.players[1].balance, p2Start + 50 * ECONOMY_SCALE);
 
-  // Next test move_nearest utility (tile 7 -> tile 12, 1000x dice sum = 1000 * 5 = $5 000)
+  // Next test move_nearest utility (tile 7 -> tile 12, rolls fresh dice 4+4=8 -> $100 * 8 = $800)
   state.properties[12].ownerId = 'p2';
   const nearestUtil = CHANCE_CARDS.find(
     (c) => c.type === 'move_nearest' && c.nearestKind === 'utility'
@@ -409,12 +419,12 @@ test('move_nearest applies 2x airline rent and 10x utility dice rent, and pay_al
   const p1BeforeUtil = state.players[0].balance;
   const p2BeforeUtil = state.players[1].balance;
 
-  rollDice(state, 'p1', fixedRng([2, 3])); // sum = 5 -> tile 7 -> tile 12 -> 1000 * 5 = $5 000
+  rollDice(state, 'p1', fixedRng([2, 3, 4, 4])); // arrival 2+3=5 -> tile 7 -> tile 12 -> fresh 4+4=8 -> 80 * 10 = $800
   assert.equal(state.players[0].position, 12);
-  assert.equal(state.players[0].balance, p1BeforeUtil - 50 * ECONOMY_SCALE);
-  assert.equal(state.players[1].balance, p2BeforeUtil + 50 * ECONOMY_SCALE);
+  assert.equal(state.players[0].balance, p1BeforeUtil - 80 * ECONOMY_SCALE);
+  assert.equal(state.players[1].balance, p2BeforeUtil + 80 * ECONOMY_SCALE);
 
-  // Test pay_all card ($5 000 per player)
+  // Test pay_all card ($500 per player)
   const payAllCard = CHANCE_CARDS.find((c) => c.type === 'pay_all');
   assert.ok(payAllCard);
   state.chanceDeck = [payAllCard.id];
@@ -431,7 +441,7 @@ test('chargePlayer prevents phantom money creation and bankruptcy liquidates ass
   const state = createRoom('DEBT', 'p1', 'Алиса', 'corp_world_cis');
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // Give p2 monopoly on dark blue (37 & 39) with 2 houses on 39 ($60 000 rent)
   state.properties[37].ownerId = 'p2';
@@ -524,7 +534,7 @@ test('sector-wide branch lock prevents trading sibling tiles and blocks duplicat
 test('bot resolves uneven-branch debt without deadlock and unmortgages assets when holding surplus cash', () => {
   const state = createRoom('BOT1', 'p1', 'Алиса', 'corp_world_cis');
   addBotToRoom(state, 'p1');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
   const bot = state.players[1];
   state.currentTurnIndex = 1;
   state.turnPhase = 'awaiting_end_turn';
@@ -687,14 +697,14 @@ test('chat event logs include concrete amounts, targets, and actors for Chance c
   assert.equal(proposeTrade(state, 'p1', 'p2', 80 * ECONOMY_SCALE, 0, [], [3]).ok, true);
   const propMsg = state.chat[state.chat.length - 1]?.text ?? '';
   assert.ok(propMsg.includes(formatMoney(80 * ECONOMY_SCALE)), `Unexpected trade message: ${propMsg}`);
-  assert.match(propMsg, /Cofix/);
+  assert.match(propMsg, /Шоколадница/);
 
   const tradeId = state.trades[state.trades.length - 1].id;
   assert.equal(respondTrade(state, 'p2', tradeId, true).ok, true);
   const recentTexts = state.chat.slice(-2).map((m) => m.text).join(' | ');
   assert.match(recentTexts, /принял обмен/);
-  assert.match(recentTexts, /Cofix/);
-  assert.match(recentTexts, /Фудтех и кофе/);
+  assert.match(recentTexts, /Шоколадница/);
+  assert.match(recentTexts, /Кафе и напитки/);
 
   // 5. Build branch logs cost
   assert.equal(buildHouse(state, 'p1', 1).ok, true);
@@ -721,7 +731,7 @@ test('auction disables auto-pass and auto-decline so all other active players st
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
   addPlayerToRoom(state, 'p4', 'Галина');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // Tile 3 costs $600 -> opening bid $700.
   // p1 initiates auction and is excluded; p3 has $500 (< $700) yet stays in activeBidderIds until passing manually.
@@ -853,7 +863,7 @@ test('advanceTurn increments round only once per wrap even when early-index play
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
   addPlayerToRoom(state, 'p4', 'Галина');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // Make players 0 and 1 bankrupt; active turn is player 3 (index 3)
   state.players[0].bankrupt = true;
@@ -901,36 +911,36 @@ test('getTileDisplayAmount shows purchase price before purchase and live rent af
   assert.equal(getTileDisplayAmount(state, 1)?.text, formatMoney(2 * ECONOMY_SCALE));
   assert.equal(getTileDisplayAmount(state, 1)?.kind, 'rent');
 
-  // Complete brown monopoly (1 & 3) -> 2x base rent ($400)
+  // Complete brown monopoly (1 & 3) -> base rent ($20) without ×2 bonus until branches are built
   state.properties[3].ownerId = 'p1';
-  assert.equal(getTileDisplayAmount(state, 1)?.text, formatMoney(4 * ECONOMY_SCALE));
+  assert.equal(getTileDisplayAmount(state, 1)?.text, formatMoney(2 * ECONOMY_SCALE));
 
-  // Build 1 branch -> $1 000 rent
+  // Build 1 branch -> $100 rent
   assert.equal(buildHouse(state, 'p1', 1).ok, true);
   assert.equal(getTileDisplayAmount(state, 1)?.text, formatMoney(10 * ECONOMY_SCALE));
 
-  // Owned transport (airlines: 1 -> $2 500, 2 -> $5 000)
+  // Owned transport (airlines: 1 -> $250, 2 -> $500)
   state.properties[5].ownerId = 'p1';
   assert.equal(getTileDisplayAmount(state, 5)?.text, formatMoney(25 * ECONOMY_SCALE));
   state.properties[15].ownerId = 'p1';
   assert.equal(getTileDisplayAmount(state, 5)?.text, formatMoney(50 * ECONOMY_SCALE));
 
-  // Owned utility (infrastructure: 1 -> 40×, 2 -> 100×)
+  // Owned utility (infrastructure: 1 -> $40×, 2 -> $100×)
   state.properties[12].ownerId = 'p1';
-  assert.equal(getTileDisplayAmount(state, 12)?.text, `${UTILITY_SINGLE_MULTIPLIER}×`);
+  assert.equal(getTileDisplayAmount(state, 12)?.text, `${formatMoney(UTILITY_SINGLE_MULTIPLIER)}×`);
   state.properties[28].ownerId = 'p1';
-  assert.equal(getTileDisplayAmount(state, 12)?.text, `${UTILITY_BOTH_MULTIPLIER}×`);
+  assert.equal(getTileDisplayAmount(state, 12)?.text, `${formatMoney(UTILITY_BOTH_MULTIPLIER)}×`);
 
-  // Mortgaged owned tile -> ЗАЛОГ
+  // Mortgaged owned tile -> empty price bar text (lock badge displays countdown on tile)
   state.properties[5].mortgaged = true;
-  assert.equal(getTileDisplayAmount(state, 5)?.text, 'ЗАЛОГ');
+  assert.equal(getTileDisplayAmount(state, 5)?.text, '');
   assert.equal(getTileDisplayAmount(state, 5)?.kind, 'mortgaged');
   // Remaining unmortgaged transport drops back to $250
   assert.equal(getTileDisplayAmount(state, 15)?.text, formatMoney(25 * ECONOMY_SCALE));
 
-  // Corner tile 20 is named simply «Аукцион»
+  // Corner tile 20 is named «Джекпот»
   const boardTiles = getBoardTiles('corp_world_cis');
-  assert.equal(boardTiles[20].name, 'Аукцион');
+  assert.equal(boardTiles[20].name, 'Джекпот');
 
   // Economy calibration: $15 000 start, $600 cheapest, $4 000 most expensive
   assert.equal(STARTING_BALANCE, 15_000);
@@ -941,7 +951,7 @@ test('getTileDisplayAmount shows purchase price before purchase and live rent af
   assert.equal(Math.max(...prices), 4_000);
 });
 
-test('mortgage expiry ticks down per owner turn, displays ЗАЛОГ·N, clears on unmortgage, and returns expired asset to Bank', () => {
+test('mortgage expiry ticks down per owner turn, keeps price bar empty with ariaLabel, clears on unmortgage, and returns expired asset to Bank', () => {
   const state = setupTwoPlayerGame();
   state.properties[6].ownerId = 'p1';
   state.properties[8].ownerId = 'p1';
@@ -949,7 +959,9 @@ test('mortgage expiry ticks down per owner turn, displays ЗАЛОГ·N, clears 
   assert.equal(mortgageProperty(state, 'p1', 6).ok, true);
   assert.equal(mortgageProperty(state, 'p1', 8).ok, true);
   assert.equal(state.properties[6].mortgageTurnsLeft, MORTGAGE_EXPIRY_TURNS);
-  assert.equal(getTileDisplayAmount(state, 6)?.text, `ЗАЛОГ·${MORTGAGE_EXPIRY_TURNS}`);
+  assert.equal(getTileDisplayAmount(state, 6)?.text, '');
+  assert.equal(getTileDisplayAmount(state, 6)?.kind, 'mortgaged');
+  assert.ok(getTileDisplayAmount(state, 6)?.ariaLabel.includes(String(MORTGAGE_EXPIRY_TURNS)));
 
   // Unmortgaging clears timer
   assert.equal(unmortgageProperty(state, 'p1', 8).ok, true);
@@ -1010,7 +1022,7 @@ test('kick nomination and voting in 3-player game frees all target properties, a
   const state = createRoom('KCK1', 'p3', 'Виктор', 'corp_world_cis');
   addPlayerToRoom(state, 'p1', 'Алиса');
   addPlayerToRoom(state, 'p2', 'Борис');
-  startGame(state, 'p3');
+  startGame(state, 'p3', IDENTITY_SHUFFLE_RNG);
 
   // Give p3 (host, current turn index 0) a developed monopoly + mortgaged asset
   state.properties[1].ownerId = 'p3';
@@ -1055,7 +1067,7 @@ test('kick vote has no timer, supports initiator cancel, rejection cooldown, and
   const state = createRoom('KCK2', 'p1', 'Алиса', 'default');
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   const t0 = 2_000_000;
   assert.equal(startKickVote(state, 'p1', 'p3', t0).ok, true);
@@ -1094,7 +1106,7 @@ test('kick vote has no timer, supports initiator cancel, rejection cooldown, and
   // Solo vs bot: human can kick bot cleanly
   const solo = createRoom('BOTK', 'p1', 'Алиса', 'default');
   addBotToRoom(solo, 'p1');
-  startGame(solo, 'p1');
+  startGame(solo, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = solo.players[1].id;
   assert.equal(startKickVote(solo, 'p1', botId, t0).ok, true);
   assert.equal(solo.players[1].bankrupt, true);
@@ -1236,7 +1248,7 @@ test('active board is 100% D-tier by default, preserves full 296-card global pyr
   const onBoardCards = catalog.filter((c) => c.onBoard);
   assert.equal(onBoardCards.length, 28);
   assert.ok(onBoardCards.every((c) => c.tier === 'D'));
-  assert.equal(catalog.filter((c) => !c.onBoard && c.origin === 'Таджикистан').length, 7);
+  assert.equal(catalog.filter((c) => !c.onBoard && c.origin === 'Таджикистан').length, 6);
   assert.ok(catalog.filter((c) => !c.onBoard && c.origin === 'Глобал').length >= 160);
   assert.ok(catalog.filter((c) => !c.onBoard && c.origin === 'СНГ').length >= 75);
 });
@@ -1371,15 +1383,15 @@ test('money math audit: pay_all & collect_all conserve cash without rent stat po
   const state = createRoom('MATH', 'p1', 'Алиса', 'default');
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
-  // 1. pay_all ($5 000 each to p2 & p3 = $10 000 total) when p1 only has $5 100 cash
+  // 1. pay_all ($500 each to p2 & p3 = $1 000 total) when p1 only has $510 cash
   const payAllCard = CHANCE_CARDS.find((c) => c.type === 'pay_all');
   assert.ok(payAllCard);
   state.chanceDeck = [payAllCard.id];
   state.players[0].position = 4;
   state.players[0].balance = 51 * ECONOMY_SCALE;
-  state.properties[6].ownerId = 'p1'; // $10 000 -> $5 000 mortgage
+  state.properties[6].ownerId = 'p1'; // $1 000 -> $500 mortgage
   const p2Start = state.players[1].balance;
   const p3Start = state.players[2].balance;
 
@@ -1391,7 +1403,7 @@ test('money math audit: pay_all & collect_all conserve cash without rent stat po
   assert.equal(state.players[2].stats.rentCollected, 0);
   assert.equal(state.pendingDebt?.amount, 49 * ECONOMY_SCALE);
 
-  // Mortgage tile 6 (+$5 000) -> exact remaining $4 900 goes to p2 & p3, $100 stays with p1
+  // Mortgage tile 6 (+$500) -> exact remaining $490 goes to p2 & p3, $10 stays with p1
   assert.equal(mortgageProperty(state, 'p1', 6).ok, true);
   assert.equal(state.pendingDebt, null);
   assert.equal(state.players[0].balance, 1 * ECONOMY_SCALE);
@@ -1400,7 +1412,7 @@ test('money math audit: pay_all & collect_all conserve cash without rent stat po
   assert.equal(state.players[0].stats.rentPaid, 0);
   assert.equal(state.players[1].stats.rentCollected, 0);
 
-  // 2. collect_all ($5 000 from each opponent) when p3 only has $2 000 cash
+  // 2. collect_all ($500 from each opponent) when p3 only has $200 cash -> p3 enters pendingDebt for $300!
   const collectCard = CHEST_CARDS.find((c) => c.type === 'collect_all');
   assert.ok(collectCard);
   state.chestDeck = [collectCard.id];
@@ -1408,24 +1420,32 @@ test('money math audit: pay_all & collect_all conserve cash without rent stat po
   state.players[0].balance = 100 * ECONOMY_SCALE;
   state.players[1].balance = 200 * ECONOMY_SCALE;
   state.players[2].balance = 20 * ECONOMY_SCALE;
+  state.properties[8].ownerId = 'p3'; // $1 000 -> $500 mortgage
   state.turnPhase = 'awaiting_roll';
 
   assert.equal(rollDice(state, 'p1', fixedRng([1, 1])).ok, true); // tile 2 (Chest)
   assert.equal(state.players[0].balance, 170 * ECONOMY_SCALE);
   assert.equal(state.players[1].balance, 150 * ECONOMY_SCALE);
   assert.equal(state.players[2].balance, 0);
-  const collectMsg = state.chat[state.chat.length - 1]?.text ?? '';
-  assert.ok(
-    collectMsg.includes(formatMoney(70 * ECONOMY_SCALE)),
-    `Unexpected collect_all message: ${collectMsg}`
-  );
+  const collectDebt = ((): ReturnType<typeof createRoom>['pendingDebt'] => state.pendingDebt)();
+  assert.equal(collectDebt?.debtorId, 'p3');
+  assert.equal(collectDebt?.creditorId, 'p1');
+  assert.equal(collectDebt?.amount, 30 * ECONOMY_SCALE);
+  // Active player cannot roll their double extra turn until p3 resolves debt
+  assert.equal(rollDice(state, 'p1', fixedRng([1, 2])).ok, false);
+  // p3 mortgages tile 8 (+$500) -> $300 settles debt to p1, $200 stays with p3
+  assert.equal(mortgageProperty(state, 'p3', 8).ok, true);
+  assert.equal(state.pendingDebt, null);
+  assert.equal(state.players[0].balance, 200 * ECONOMY_SCALE);
+  assert.equal(state.players[2].balance, 20 * ECONOMY_SCALE);
+  assert.equal(state.players[0].stats.rentCollected, 0);
 });
 
 test('money math audit: mixed Bank+player debt splits cleanly, input validation rejects bad numbers, trade cancels stale offers, and activeSectorOwnedCount tracks unmortgaged count', () => {
   const state = createRoom('AUD2', 'p1', 'Алиса', 'default');
   addPlayerToRoom(state, 'p2', 'Борис');
   addPlayerToRoom(state, 'p3', 'Виктор');
-  startGame(state, 'p1');
+  startGame(state, 'p1', IDENTITY_SHUFFLE_RNG);
 
   // 1. Mixed debt: p1 in jail on 3rd turn with $0 cash rolls non-double and lands on p2's property (tile 13, $1 000 rent)
   state.players[0].inJail = true;
@@ -1527,36 +1547,73 @@ test('getStartTileCountdown activates only during the 5-minute windows before GO
   assert.equal(getStartTileCountdown(start, start + 100 * 60_000), null);
 });
 
-test('players receive random non-repeating token colors (4/6 unique) and random 5-skin dice assignments', () => {
-  const validColorSet = new Set<string>(PLAYER_COLORS.map((c) => c.hex));
+test('turn-order slots always receive fixed colors (red, sky blue, green, purple, ...) while player order is randomized on startGame', () => {
   const validSkinSet = new Set(DICE_SKIN_IDS);
   assert.equal(validSkinSet.size, 5);
+  assert.deepEqual(
+    PLAYER_COLORS.slice(0, 4).map((c) => c.hex),
+    ['#C95B63', '#1EB6F0', '#24B457', '#8667BA']
+  );
 
-  // 1. 4-player lobby always has 4 unique colors and 4 unique dice skins
+  // 1. 4-player lobby assigns fixed slot colors sequentially and 4 unique dice skins
   const room4 = createRoom('RND4', 'p1', 'Алиса', 'default', fixedRng([1, 2], [3, 2]));
   assert.equal(addPlayerToRoom(room4, 'p2', 'Боб', fixedRng([1, 2], [2, 1])).ok, true);
   assert.equal(addBotToRoom(room4, 'p1', fixedRng([1, 2], [1, 2])).ok, true);
   assert.equal(addBotToRoom(room4, 'p1', fixedRng([1, 2], [0, 0])).ok, true);
   assert.equal(room4.players.length, 4);
 
-  const colors4 = new Set(room4.players.map((p) => p.color));
-  const skins4 = new Set(room4.players.map((p) => p.diceSkin));
-  assert.equal(colors4.size, 4);
-  assert.equal(skins4.size, 4);
-  for (const p of room4.players) {
-    assert.ok(validColorSet.has(p.color));
-    assert.ok(validSkinSet.has(p.diceSkin));
-  }
+  assert.deepEqual(
+    room4.players.map((p) => p.color),
+    PLAYER_COLORS.slice(0, 4).map((c) => c.hex)
+  );
+  assert.equal(new Set(room4.players.map((p) => p.diceSkin)).size, 4);
 
-  // 2. Adding players 5 and 6 gives all 6 unique colors and all 5 unique dice skins
+  // Removing a bot re-syncs lobby slot colors cleanly
+  const firstBotId = room4.players[2].id;
+  assert.equal(removeBotFromRoom(room4, 'p1', firstBotId).ok, true);
+  assert.deepEqual(
+    room4.players.map((p) => p.color),
+    PLAYER_COLORS.slice(0, 3).map((c) => c.hex)
+  );
+  assert.equal(addBotToRoom(room4, 'p1').ok, true);
+
+  // 2. Starting the game shuffles player order randomly, while ALWAYS binding fixed colors to turn-order slots
+  const roomA = createRoom('SHF1', 'p1', 'Алиса');
+  addPlayerToRoom(roomA, 'p2', 'Боб');
+  addPlayerToRoom(roomA, 'p3', 'Вика');
+  addPlayerToRoom(roomA, 'p4', 'Глеб');
+  // Picks [0, 0, 0] rotates order during Fisher-Yates shuffle
+  assert.equal(startGame(roomA, 'p1', fixedRng([1, 1], [0, 0, 0])).ok, true);
+  assert.deepEqual(
+    roomA.players.map((p) => p.color),
+    ['#C95B63', '#1EB6F0', '#24B457', '#8667BA']
+  );
+
+  const roomB = createRoom('SHF2', 'p1', 'Алиса');
+  addPlayerToRoom(roomB, 'p2', 'Боб');
+  addPlayerToRoom(roomB, 'p3', 'Вика');
+  addPlayerToRoom(roomB, 'p4', 'Глеб');
+  // Picks [3, 2, 1] preserves original order during Fisher-Yates shuffle
+  assert.equal(startGame(roomB, 'p1', fixedRng([1, 1], [3, 2, 1])).ok, true);
+  assert.deepEqual(
+    roomB.players.map((p) => p.color),
+    ['#C95B63', '#1EB6F0', '#24B457', '#8667BA']
+  );
+  // Different RNG outcomes produce different players in slot 0 (random distribution of fixed slot colors)
+  assert.notEqual(roomA.players[0].id, roomB.players[0].id);
+
+  // 3. Adding players 5 and 6 gives all 6 unique colors and all 5 unique dice skins
   assert.equal(addBotToRoom(room4, 'p1').ok, true);
   assert.equal(addBotToRoom(room4, 'p1').ok, true);
   assert.equal(room4.players.length, 6);
-  assert.equal(new Set(room4.players.map((p) => p.color)).size, 6);
+  assert.deepEqual(
+    room4.players.map((p) => p.color),
+    PLAYER_COLORS.map((c) => c.hex)
+  );
   assert.equal(new Set(room4.players.slice(0, 5).map((p) => p.diceSkin)).size, 5);
   assert.ok(validSkinSet.has(room4.players[5].diceSkin));
 
-  // 3. Default board airlines are all authentic Tier D airlines (including Belavia on tile 35)
+  // 4. Default board airlines are all authentic Tier D airlines (including Belavia on tile 35)
   const board = getBoardTiles('default');
   assert.equal(board[35].brandId, 'belavia');
   assert.equal(board[35].tier, 'D');
@@ -1652,7 +1709,7 @@ test('updateRoomSettings validates host-only lobby rules, applies startingBalanc
   assert.equal(room.players[2].balance, 20000);
 
   // Starting game preserves 20000 balance and blocks further settings changes
-  assert.equal(startGame(room, 'p1').ok, true);
+  assert.equal(startGame(room, 'p1', IDENTITY_SHUFFLE_RNG).ok, true);
   assert.equal(room.players[0].balance, 20000);
   assert.equal(room.players[1].balance, 20000);
   assert.equal(updateRoomSettings(room, 'p1', { startingBalance: 10000 }).ok, false);
@@ -1731,6 +1788,228 @@ test('resolveTurnTimeout cleanly advances awaiting_roll, awaiting_decision, auct
   assert.equal(p1Row?.lapsPassed, 3);
   assert.equal(p1Row?.rentCollected, 4200);
 });
+
+test('startGame randomizes turn order and first player via RNG', () => {
+  const room = createRoom('SHUF', 'p1', 'Алиса', 'default');
+  addPlayerToRoom(room, 'p2', 'Борис');
+  addPlayerToRoom(room, 'p3', 'Виктор');
+
+  // pick(len) => 0 rotates [p1, p2, p3] -> [p2, p3, p1] so host is NOT first
+  const rotateRng: EngineRng = { die: () => 1, pick: () => 0 };
+  assert.equal(startGame(room, 'p1', rotateRng).ok, true);
+  assert.equal(room.players[0].id, 'p2');
+  assert.equal(room.currentTurnIndex, 0);
+  assert.ok(room.chat.some((m) => m.text.includes('Первым ходит Борис')));
+
+  // Across multiple starts with defaultRng, first player varies
+  const firstPlayers = new Set<string>();
+  for (let i = 0; i < 30; i += 1) {
+    const trial = createRoom('TRL1', 'p1', 'Алиса', 'default');
+    addPlayerToRoom(trial, 'p2', 'Борис');
+    addPlayerToRoom(trial, 'p3', 'Виктор');
+    startGame(trial, 'p1');
+    firstPlayers.add(trial.players[0].id);
+  }
+  assert.ok(firstPlayers.size >= 2, 'Expected startGame to produce varied starting players');
+});
+
+test('Chance and Chest decks discard drawn cards and reshuffle when empty instead of repeating cyclically', () => {
+  const state = setupTwoPlayerGame();
+  const initialLen = CHANCE_CARDS.length;
+  assert.equal(state.chanceDeck?.length, initialLen);
+
+  // Set deterministic 2-card queue to verify discard -> empty -> reshuffle
+  state.chanceDeck = ['ch_dividend', 'ch_bond'];
+  state.players[0].position = 4;
+  rollDice(state, 'p1', fixedRng([1, 2])); // tile 7 -> draws ch_dividend
+  assert.deepEqual(state.chanceDeck, ['ch_bond']);
+
+  state.players[0].position = 4;
+  state.turnPhase = 'awaiting_roll';
+  rollDice(state, 'p1', fixedRng([1, 2])); // tile 7 -> draws ch_bond, queue now empty
+  assert.deepEqual(state.chanceDeck, []);
+
+  // Next draw triggers full reshuffle of all CHANCE_CARDS minus the 1 drawn card
+  state.players[0].position = 4;
+  state.turnPhase = 'awaiting_roll';
+  rollDice(state, 'p1', fixedRng([1, 2])); // tile 7 -> reshuffles & draws 1
+  assert.equal(state.chanceDeck?.length, initialLen - 1);
+});
+
+test('Chance card descriptions use actual brand names, dynamic 50m Start cutoff text, and fresh dice roll for utility without breaking doubles', () => {
+  const tiles = getBoardTiles('default');
+  const chTop = CHANCE_CARDS.find((c) => c.id === 'ch_top');
+  const chMedia = CHANCE_CARDS.find((c) => c.id === 'ch_media');
+  const chTelecom = CHANCE_CARDS.find((c) => c.id === 'ch_telecom');
+  const chHub = CHANCE_CARDS.find((c) => c.id === 'ch_hub');
+  const chUtil = CHANCE_CARDS.find((c) => c.id === 'ch_nearest_util');
+
+  assert.ok(chTop?.description.includes(tiles[39].name));
+  assert.ok(chMedia?.description.includes(tiles[24].name));
+  assert.ok(chTelecom?.description.includes(tiles[11].name));
+  assert.ok(chHub?.description.includes(tiles[5].name));
+  assert.ok(chUtil?.description.includes('$100×'));
+
+  // Fresh dice roll on ch_nearest_util preserves doubles streak and extra roll
+  const state = setupTwoPlayerGame();
+  state.properties[12].ownerId = 'p2';
+  state.chanceDeck = ['ch_nearest_util'];
+  state.players[0].position = 1;
+  const p1Before = state.players[0].balance;
+  // Arrival roll: double 3+3=6 -> tile 7 -> nearest utility tile 12 -> fresh non-double roll 2+5=7 -> $700 rent
+  assert.equal(rollDice(state, 'p1', fixedRng([3, 3, 2, 5])).ok, true);
+  assert.equal(state.players[0].position, 12);
+  assert.equal(state.players[0].balance, p1Before - 70 * ECONOMY_SCALE);
+  assert.deepEqual(state.dice, [3, 3]);
+  assert.equal(state.turnPhase, 'awaiting_roll');
+
+  // After 50m, ch_go activeCard description accurately reflects disabled Start bonus
+  const startTs = 1_700_000_000_000;
+  state.startedAt = startTs;
+  state.chanceDeck = ['ch_go'];
+  state.players[0].position = 4;
+  const after50m = startTs + GO_BONUS_CUTOFF_MS + 1000;
+  assert.equal(rollDice(state, 'p1', fixedRng([1, 2]), after50m).ok, true);
+  assert.ok(
+    state.activeCard?.description.includes('отключён'),
+    `Expected disabled Start notice in activeCard, got: ${state.activeCard?.description}`
+  );
+  assert.equal(state.activeCard?.description.includes('$2 000'), false);
+});
+
+test('collect_all queues multiple insolvent opponents symmetrically and lets bots liquidate off-turn before turn resumes', () => {
+  const state = createRoom('COLL', 'p1', 'Алиса', 'default');
+  addBotToRoom(state, 'p1');
+  addBotToRoom(state, 'p1');
+  assert.equal(startGame(state, 'p1', IDENTITY_SHUFFLE_RNG).ok, true);
+
+  const [p1, bot1, bot2] = state.players;
+  const collectCard = CHEST_CARDS.find((c) => c.type === 'collect_all');
+  assert.ok(collectCard);
+  state.chestDeck = [collectCard.id];
+  p1.position = 0;
+  p1.balance = 1000;
+  bot1.balance = 100; // owes $500 -> $400 unpaid
+  bot2.balance = 0; // owes $500 -> $500 unpaid
+  state.properties[6].ownerId = bot1.id; // $500 mortgage value
+  state.properties[8].ownerId = bot2.id; // $500 mortgage value
+
+  // p1 rolls 1+1=2 (Chest, double) -> collects $100 immediately, queues debts for bot1 & bot2
+  assert.equal(rollDice(state, p1.id, fixedRng([1, 1])).ok, true);
+  assert.equal(p1.balance, 1100);
+  assert.equal(state.pendingDebt?.debtorId, bot1.id);
+  assert.equal(state.pendingDebt?.amount, 400);
+  assert.equal(state.pendingDebtQueue?.length, 1);
+  assert.equal(state.pendingDebtQueue?.[0].debtorId, bot2.id);
+
+  // p1 cannot act while opponents owe collect_all debt
+  assert.equal(rollDice(state, p1.id, fixedRng([1, 2])).ok, false);
+
+  // Bot step 1: bot1 mortgages tile 6 (+$500), pays $400 to p1 -> bot2 debt promotes automatically
+  assert.equal(runBotStep(state), true);
+  assert.equal(p1.balance, 1500);
+  assert.equal(bot1.balance, 100);
+  assert.equal(state.pendingDebt?.debtorId, bot2.id);
+  assert.equal(state.pendingDebt?.amount, 500);
+
+  // Bot step 2: bot2 mortgages tile 8 (+$500), pays $500 to p1 -> all debts cleared!
+  assert.equal(runBotStep(state), true);
+  assert.equal(p1.balance, 2000);
+  assert.equal(bot2.balance, 0);
+  assert.equal(state.pendingDebt, null);
+  assert.equal(state.pendingDebtQueue?.length, 0);
+
+  // Now p1 can legally take their double extra roll
+  assert.equal(rollDice(state, p1.id, fixedRng([1, 2])).ok, true);
+});
+
+test('shared pause freezes timers and gameplay for all players and shifts match clock on resume', () => {
+  const state = setupTwoPlayerGame();
+  const tStart = 1_000_000;
+  const tPause = tStart + 25_000;
+  const tResume = tPause + 120_000; // 2 minutes paused
+  state.startedAt = tStart;
+  state.turnDeadlineAt = tPause + 37_500;
+
+  // Non-active player (p2) can also pause for everyone
+  const pauseRes = pauseGame(state, 'p2', tPause);
+  assert.equal(pauseRes.ok, true);
+  assert.equal(state.pause?.pausedByPlayerId, 'p2');
+  assert.equal(state.pause?.pausedByName, 'Борис');
+  assert.equal(state.pause?.pausedAt, tPause);
+  assert.equal(state.pause?.remainingTurnMs, 37_500);
+  assert.equal(state.turnDeadlineAt, null);
+
+  // Gameplay actions & timeout resolution are blocked while paused
+  assert.equal(rollDice(state, 'p1', fixedRng([2, 3]), tPause + 10_000).ok, false);
+  assert.equal(resolveTurnTimeout(state, fixedRng([2, 3]), tPause + 10_000), false);
+  assert.equal(runBotStep(state, fixedRng([2, 3]), tPause + 10_000), false);
+
+  // Any player (p1) can resume; match startedAt shifts forward by pauseDurationMs and remainingTurnMs is returned
+  const resumeRes = resumeGame(state, 'p1', tResume);
+  assert.equal(resumeRes.ok, true);
+  assert.equal(resumeRes.restoredTurnMs, 37_500);
+  assert.equal(state.pause, null);
+  assert.equal(state.startedAt, tStart + 120_000);
+
+  // Elapsed match time right after resume still equals 25s (not 2m25s)
+  const econ = getLateGameEconomyStatus(state.startedAt, tResume, true);
+  assert.equal(econ.elapsedMs, 25_000);
+
+  // Gameplay resumes cleanly
+  assert.equal(rollDice(state, 'p1', fixedRng([2, 3]), tResume + 1000).ok, true);
+
+  // Restarting game clears an active pause
+  assert.equal(pauseGame(state, 'p1', tResume + 2000).ok, true);
+  assert.ok(state.pause);
+  assert.equal(startGame(state, 'p1', IDENTITY_SHUFFLE_RNG).ok, true);
+  assert.equal(state.pause, null);
+});
+
+test('reorganized categories and default board monopolies are concrete, unique, and cohesive', () => {
+  const tiles = getBoardTiles('default');
+  const catalog = getCardCatalog();
+
+  // Zero duplicate brandIds across entire catalog (board + reserve)
+  const seen = new Set<string>();
+  for (const c of catalog) {
+    assert.equal(seen.has(c.brandId), false, `Duplicate brandId in catalog: ${c.brandId}`);
+    seen.add(c.brandId);
+  }
+
+  // Verify concrete default-board monopolies
+  const brandsIn = (group: string) =>
+    tiles.filter((t) => t.group === group).map((t) => t.brandId);
+
+  assert.deepEqual(brandsIn('brown'), ['cofix', 'shokoladnitsa']);
+  assert.deepEqual(brandsIn('sky'), ['paykar', 'amid', 'verny']);
+  assert.deepEqual(brandsIn('rose'), ['tcell', 'babilon', 'megafontj']);
+  assert.deepEqual(brandsIn('orange'), ['befree', 'sela', 'forever21']);
+  assert.deepEqual(brandsIn('red'), ['pikabu', 'tumblr', '9gag']);
+  assert.deepEqual(brandsIn('amber'), ['alif', 'dushanbecity', 'eskhata']);
+  assert.deepEqual(brandsIn('emerald'), ['uaz', 'moskvich', 'smart']);
+  assert.deepEqual(brandsIn('indigo'), ['evernote', 'winrar']);
+  assert.deepEqual(brandsIn('transport'), ['somonair', 'nordwind', 'smartavia', 'belavia']);
+  assert.deepEqual(brandsIn('utility'), ['barqitojik', 'talco']);
+
+  // Verify concrete category labels & reserve re-sorting spot checks
+  assert.equal(GROUP_META.brown.label, 'Кафе и напитки');
+  assert.equal(GROUP_META.emerald.label, 'Автопром');
+  assert.equal(GROUP_META.indigo.label, 'IT и софт');
+  assert.equal(GROUP_META.utility.label, 'Энергетика и индустрия');
+
+  const groupByBrand = new Map(catalog.map((c) => [c.brandId, c.group]));
+  assert.equal(groupByBrand.get('telegram'), 'rose');
+  assert.equal(groupByBrand.get('avito'), 'sky');
+  assert.equal(groupByBrand.get('lukoil'), 'utility');
+  assert.equal(groupByBrand.get('nornickel'), 'utility');
+  assert.equal(groupByBrand.get('siemens'), 'utility');
+  assert.equal(groupByBrand.get('regru'), 'indigo');
+  assert.equal(groupByBrand.get('2gis'), 'indigo');
+  assert.equal(groupByBrand.get('dns'), 'sky');
+  assert.equal(groupByBrand.get('vkusvill'), 'sky');
+});
+
 
 
 

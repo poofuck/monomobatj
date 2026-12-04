@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   GROUP_META,
+  MORTGAGE_EXPIRY_TURNS,
   type StartTileCountdown,
   formatMoney,
   getTileGridPosition,
@@ -32,7 +33,6 @@ interface BoardTileProps {
   isHighlighted: boolean;
   isSelected: boolean;
   isGroupHighlighted: boolean;
-  isDimmedByHover: boolean;
   tradeState?: TileTradeVisualState | null;
   tradeTargetColor?: string | null;
   onSelect: (tileIndex: number) => void;
@@ -49,7 +49,6 @@ export function BoardTile({
   isHighlighted,
   isSelected,
   isGroupHighlighted,
-  isDimmedByHover,
   tradeState = null,
   tradeTargetColor = null,
   onSelect,
@@ -70,12 +69,14 @@ export function BoardTile({
   const isTradeEligible = tradeState === 'eligible_mine' || tradeState === 'eligible_partner';
   const isTradeMuted = tradeState === 'inactive' || tradeState === 'locked';
 
-  const priceBarText = displayAmount
+  const mortgageTurnsLeft = property?.mortgageTurnsLeft ?? MORTGAGE_EXPIRY_TURNS;
+
+  const priceBarText = mortgaged
+    ? ''
+    : displayAmount
     ? displayAmount.text
     : tile.price !== undefined
-    ? mortgaged
-      ? 'ЗАЛОГ'
-      : formatMoney(tile.price)
+    ? formatMoney(tile.price)
     : tile.taxAmount !== undefined
     ? `−${formatMoney(tile.taxAmount)}`
     : null;
@@ -83,7 +84,7 @@ export function BoardTile({
   const isLongPriceText = (priceBarText?.length ?? 0) >= 7;
 
   const priceBarBg = mortgaged
-    ? '#B24A4A'
+    ? '#262C36'
     : groupMeta
     ? tile.group === 'amber'
       ? '#C9972C'
@@ -202,7 +203,7 @@ export function BoardTile({
             style={titleStyle}
             className="font-extrabold tracking-tight text-slate-900 leading-none"
           >
-            АУКЦИОН
+            ДЖЕКПОТ
           </span>
         </div>
       );
@@ -377,29 +378,27 @@ export function BoardTile({
         }${isTradeSelected ? ', выбрано для обмена' : ''}`}
         style={cardDynamicStyle}
         className={`group relative flex ${cardFlexDir} h-full w-full overflow-hidden bg-white text-left transition-[opacity,background-color,box-shadow] duration-200 outline-none focus:outline-none focus-visible:outline-none ${
-          mortgaged ? 'opacity-80' : ''
-        } ${
           isTradeMode
             ? isTradeSelected
               ? 'z-20 cursor-pointer opacity-100'
               : isTradeEligible
-              ? 'z-10 cursor-pointer opacity-100 hover:brightness-[0.97] hover:ring-1 hover:ring-slate-400/70'
+              ? 'z-10 cursor-pointer opacity-100 hover:ring-1 hover:ring-slate-400/70'
               : isTradeMuted
               ? 'opacity-45 cursor-default'
               : 'opacity-100 cursor-pointer'
-            : `${isDimmedByHover ? 'opacity-[0.82]' : 'opacity-100'} cursor-pointer ${
+            : `opacity-100 cursor-pointer ${
                 isSelected
                   ? 'z-20'
                   : isGroupHighlighted
                   ? 'z-10'
                   : isHighlighted
                   ? 'ring-2 ring-[#4B74C4] z-10'
-                  : 'hover:brightness-[0.98] hover:z-10'
+                  : 'hover:z-10'
               }`
         }`}
       >
         {/* Outer Colored Price Bar — razor-sharp flat 1:1 native DPI text */}
-        {hasPriceBar && priceBarText && (
+        {hasPriceBar && priceBarText !== null && (
           <div
             data-testid={`tile-price-bar-${tile.index}`}
             style={{
@@ -420,11 +419,7 @@ export function BoardTile({
         )}
 
         {/* White Interior Body */}
-        <div
-          className={`relative flex flex-1 min-h-0 min-w-0 items-center justify-center overflow-hidden bg-white ${
-            mortgaged ? 'mortgaged-pattern' : ''
-          }`}
-        >
+        <div className="relative flex flex-1 min-h-0 min-w-0 items-center justify-center overflow-hidden bg-white">
           {/* Landed tile pulse */}
           {isHighlighted && !isTradeMode && (
             <motion.span
@@ -464,7 +459,7 @@ export function BoardTile({
             renderCornerContent()
           ) : (
             <>
-              {/* Full-body owner color fill strictly BEHIND logo and text */}
+              {/* Full-body 100% opaque owner color fill strictly BEHIND logo and text */}
               {owner && (
                 <motion.span
                   key={owner.id}
@@ -474,8 +469,7 @@ export function BoardTile({
                   transition={{ duration: 0.24 }}
                   className="pointer-events-none absolute inset-0 z-0"
                   style={{
-                    background: `linear-gradient(180deg, ${owner.color}7A 0%, ${owner.color}5E 100%)`,
-                    boxShadow: `inset 0 0 0 2px ${owner.color}B8`,
+                    backgroundColor: owner.color,
                   }}
                 />
               )}
@@ -484,7 +478,11 @@ export function BoardTile({
               {tile.kind === 'property' && renderHouses()}
 
               {/* Centered Brand Logo & Name — uniform rectangular stack on ALL 4 sides */}
-              <div className="relative z-10 flex h-full w-full items-center justify-center overflow-hidden">
+              <div
+                className={`relative z-10 flex h-full w-full items-center justify-center overflow-hidden ${
+                  mortgaged ? 'saturate-[0.45] opacity-85' : ''
+                }`}
+              >
                 {isCorporateCard ? (
                   <div
                     style={{
@@ -500,7 +498,7 @@ export function BoardTile({
                       brandId={tile.brandId}
                       name={tile.name}
                       size={metrics.brandLogoPx}
-                      className="transition-transform duration-150 group-hover:scale-105 shrink-0"
+                      className="shrink-0"
                     />
                     <span
                       style={{
@@ -532,6 +530,52 @@ export function BoardTile({
                   </div>
                 )}
               </div>
+
+              {/* Mortgaged dark scrim + compact inner-corner lock countdown badge (leaves logo recognizable) */}
+              {mortgaged && (
+                <>
+                  <span
+                    data-testid={`tile-mortgage-scrim-${tile.index}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-[15] bg-[#090D14]/68"
+                  />
+                  <div
+                    data-testid={`tile-mortgage-lock-${tile.index}`}
+                    title={`В залоге: станет нейтральным через ${mortgageTurnsLeft}`}
+                    style={{
+                      paddingInline: Math.max(3, Math.round(5 * metrics.scale)),
+                      paddingBlock: Math.max(1.5, Math.round(2.5 * metrics.scale)),
+                      gap: Math.max(2, Math.round(3 * metrics.scale)),
+                    }}
+                    className={`pointer-events-none absolute z-20 inline-flex items-center justify-center rounded-[5px] bg-[#0F141E]/95 border border-white/25 text-slate-100 shadow-[0_2px_6px_rgba(0,0,0,0.55)] leading-none ${
+                      side === 'bottom'
+                        ? 'top-[3px] right-[3px]'
+                        : side === 'top'
+                        ? 'bottom-[3px] right-[3px]'
+                        : side === 'left'
+                        ? 'top-[3px] right-[3px]'
+                        : 'top-[3px] left-[3px]'
+                    }`}
+                  >
+                    <Lock
+                      style={{
+                        width: Math.max(8, Math.round(11 * metrics.scale)),
+                        height: Math.max(8, Math.round(11 * metrics.scale)),
+                      }}
+                      className="text-amber-300 shrink-0"
+                      strokeWidth={2.5}
+                    />
+                    <span
+                      style={{
+                        fontSize: `${Math.max(8, Number((11 * metrics.scale).toFixed(1)))}px`,
+                      }}
+                      className="font-mono-num font-bold tracking-tight text-white"
+                    >
+                      {mortgageTurnsLeft}
+                    </span>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>

@@ -9,7 +9,6 @@ import {
   buyCurrentProperty,
   startAuction,
   placeAuctionBid,
-  passAuction,
   playDiceBet,
 } from '../game/engine';
 import {
@@ -23,6 +22,11 @@ import {
 import { SOUND_SAMPLE_URLS, nextSoundMode, shouldPlaySoundCue } from './sound';
 import { AUCTION_BID_STEP, ECONOMY_SCALE } from '../shared/boardData';
 import { RoomState } from '../shared/types';
+
+const IDENTITY_SHUFFLE_RNG = {
+  die: () => 1,
+  pick: (len: number) => Math.max(0, len - 1),
+};
 
 function cloneRoom(room: RoomState): RoomState {
   return JSON.parse(JSON.stringify(room)) as RoomState;
@@ -84,7 +88,7 @@ test('buildOrderedSoundTimeline respects real decoded sample durations + stage b
 test('planTransitionSoundEvents orders property purchase as payout -> cash_register -> notification', () => {
   const room = createRoom('SEQ1', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
 
   // Position player on unowned tile 1 and enter decision phase
@@ -113,7 +117,7 @@ test('planTransitionSoundEvents orders property purchase as payout -> cash_regis
 test('planTransitionSoundEvents orders Chance card fine + turn change as action -> payout -> register -> notification', () => {
   const room = createRoom('SEQ2', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const prev = cloneRoom(room);
 
   const now = Date.now();
@@ -148,7 +152,7 @@ test('planTransitionSoundEvents orders Chance card fine + turn change as action 
 test('planTransitionSoundEvents orders auction win as gavel -> payout -> cash_register', () => {
   const room = createRoom('SEQ3', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
 
   room.players[0].position = 1;
@@ -171,7 +175,7 @@ test('planTransitionSoundEvents orders auction win as gavel -> payout -> cash_re
 test('planTransitionSoundEvents orders mortgage as deed slide -> banknote receive -> cash register', () => {
   const room = createRoom('SEQ4', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   room.properties[1].ownerId = 'p1';
   const prev = cloneRoom(room);
 
@@ -229,7 +233,7 @@ test('computeMoveAnimationTiming calculates dice settle + step hops accurately',
 test('computeBotActionDelayMs waits for full move animation + post-landing audio buffer', () => {
   const room = createRoom('TEST', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   const botId = room.players[1].id;
 
   room.turnPhase = 'awaiting_decision';
@@ -291,7 +295,7 @@ test('all configured real sound samples exist on disk as valid non-empty MP3 fil
 test('planTransitionSoundEvents orders Dice Bet win/loss as dice_roll -> payout -> cash_register', () => {
   const room = createRoom('DBET', 'p1', 'Игрок', 'corp_world_cis');
   addBotToRoom(room, 'p1');
-  startGame(room, 'p1');
+  startGame(room, 'p1', IDENTITY_SHUFFLE_RNG);
   room.players[0].position = 20;
   room.turnPhase = 'awaiting_dice_bet';
   const prevWin = cloneRoom(room);

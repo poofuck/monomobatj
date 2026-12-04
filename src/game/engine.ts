@@ -76,8 +76,8 @@ export interface ActionResult {
   error?: string;
 }
 
-function shuffleIds(ids: string[], rng: EngineRng): string[] {
-  const copy = [...ids];
+function shuffleArray<T>(items: T[], rng: EngineRng): T[] {
+  const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = rng.pick(i + 1);
     const tmp = copy[i];
@@ -85,6 +85,10 @@ function shuffleIds(ids: string[], rng: EngineRng): string[] {
     copy[j] = tmp;
   }
   return copy;
+}
+
+function shuffleIds(ids: string[], rng: EngineRng): string[] {
+  return shuffleArray(ids, rng);
 }
 
 function drawCardFromDeck(
@@ -111,20 +115,23 @@ function drawCardFromDeck(
 
   const cardId = queue.shift()!;
   const card = source.find((c) => c.id === cardId) ?? source[0];
-  if (card.type !== 'jail_free') {
-    queue.push(card.id);
-  }
+  // Drawn cards stay discarded until the deck empties and reshuffles fairly.
   return card;
 }
 
-function returnJailFreeCardToDeck(state: RoomState, deckKind: 'chance' | 'chest'): void {
+function returnJailFreeCardToDeck(
+  state: RoomState,
+  deckKind: 'chance' | 'chest',
+  rng: EngineRng = defaultRng
+): void {
   const source = deckKind === 'chance' ? CHANCE_CARDS : CHEST_CARDS;
   const jailFreeCard = source.find((c) => c.type === 'jail_free');
   if (!jailFreeCard) return;
   const deckKey = deckKind === 'chance' ? 'chanceDeck' : 'chestDeck';
   const queue = state[deckKey];
-  if (queue && !queue.includes(jailFreeCard.id)) {
-    queue.push(jailFreeCard.id);
+  if (queue && queue.length > 0 && !queue.includes(jailFreeCard.id)) {
+    const insertAt = rng.pick(queue.length + 1);
+    queue.splice(insertAt, 0, jailFreeCard.id);
   }
 }
 
@@ -165,7 +172,7 @@ function announceMonopolyIfCompleted(
   const label = GROUP_META[group]?.label ?? 'отрасли';
   pushEventMessage(
     state,
-    `${player.name} собрал монополию «${label}» — аренда ×2, открыто строительство филиалов.`
+    `${player.name} собрал монополию «${label}» — открыто строительство филиалов.`
   );
 }
 
@@ -198,11 +205,10 @@ export function createInitialProperties(deckId: DeckId): RoomState['properties']
   return props;
 }
 
-function pickRandomUnusedColor(existingPlayers: Player[], rng: EngineRng): string {
-  const used = new Set(existingPlayers.map((p) => p.color));
-  const available = PLAYER_COLORS.filter((c) => !used.has(c.hex));
-  const pool = available.length > 0 ? available : PLAYER_COLORS;
-  return pool[rng.pick(pool.length)].hex;
+export function assignTurnOrderColors(players: Player[]): void {
+  for (let i = 0; i < players.length; i++) {
+    players[i].color = PLAYER_COLORS[i % PLAYER_COLORS.length].hex;
+  }
 }
 
 function pickRandomUnusedDiceSkin(existingPlayers: Player[], rng: EngineRng): DiceSkinId {
@@ -220,7 +226,7 @@ function createPlayer(
   rng: EngineRng = defaultRng,
   startingBalance: number = STARTING_BALANCE
 ): Player {
-  const color = pickRandomUnusedColor(existingPlayers, rng);
+  const color = PLAYER_COLORS[existingPlayers.length % PLAYER_COLORS.length].hex;
   const diceSkin = pickRandomUnusedDiceSkin(existingPlayers, rng);
   const tokenEntry = TOKEN_SHAPES[existingPlayers.length % TOKEN_SHAPES.length];
   return {
@@ -264,6 +270,7 @@ export function createRoom(
     deckId,
     settings,
     turnDeadlineAt: null,
+    pause: null,
     status: 'lobby',
     hostId,
     players: [host],
@@ -292,6 +299,7 @@ export function createRoom(
     startedAt: null,
     finishedSnapshot: null,
     pendingDebt: null,
+    pendingDebtQueue: [],
     chanceDeck: [],
     chestDeck: [],
     goBonusDisabledAnnounced: false,
@@ -447,6 +455,7 @@ export function removeBotFromRoom(
   const idx = state.players.findIndex((p) => p.id === botId && p.isBot);
   if (idx === -1) return { ok: false, error: 'Бот не найден.' };
   const [removed] = state.players.splice(idx, 1);
+  assignTurnOrderColors(state.players);
   pushEventMessage(state, `Бот ${removed.name} удалён.`);
   return { ok: true };
 }
@@ -540,6 +549,7 @@ export function startGame(
   state.status = 'playing';
   state.startedAt = Date.now();
   state.turnDeadlineAt = null;
+  state.pause = null;
   state.finishedSnapshot = null;
   state.currentTurnIndex = 0;
   state.turnPhase = 'awaiting_roll';
@@ -552,8 +562,11 @@ export function startGame(
   state.auction = null;
   state.trades = [];
   state.pendingDebt = null;
+  state.pendingDebtQueue = [];
   state.recentDeltas = [];
   state.properties = createInitialProperties(state.deckId);
+  state.players = shuffleArray(state.players, rng);
+  assignTurnOrderColors(state.players);
   state.chanceDeck = shuffleIds(
     CHANCE_CARDS.map((c) => c.id),
     rng
@@ -589,6 +602,70 @@ export function startGame(
 
   pushEventMessage(state, `Партия началась! Первым ходит ${state.players[0].name}.`);
   return { ok: true };
+}
+
+export function pauseGame(
+  state: RoomState,
+  playerId: string,
+  now = Date.now()
+): ActionResult {
+  if (state.status !== 'playing') {
+    return { ok: false, error: 'Пауза доступна только во время партии.' };
+  }
+  const player = state.players.find((p) => p.id === playerId && !p.isBot);
+  if (!player) {
+    return { ok: false, error: 'Игрок не найден в комнате.' };
+  }
+  if (state.pause) {
+    return { ok: true };
+  }
+  const remainingTurnMs =
+    typeof state.turnDeadlineAt === 'number'
+      ? Math.max(1000, state.turnDeadlineAt - now)
+      : null;
+  state.pause = {
+    pausedByPlayerId: player.id,
+    pausedByName: player.name,
+    pausedAt: now,
+    remainingTurnMs,
+  };
+  state.turnDeadlineAt = null;
+  pushEventMessage(state, `${player.name} поставил игру на паузу.`);
+  return { ok: true };
+}
+
+export function resumeGame(
+  state: RoomState,
+  playerId: string | null,
+  now = Date.now()
+): ActionResult & { restoredTurnMs?: number | null } {
+  if (state.status !== 'playing' || !state.pause) {
+    return { ok: true, restoredTurnMs: null };
+  }
+  let actor: Player | undefined;
+  if (playerId !== null) {
+    actor = state.players.find((p) => p.id === playerId && !p.isBot);
+    if (!actor) {
+      return { ok: false, error: 'Игрок не найден в комнате.' };
+    }
+  }
+  const pauseDurationMs = Math.max(0, now - state.pause.pausedAt);
+  if (typeof state.startedAt === 'number') {
+    state.startedAt += pauseDurationMs;
+  }
+  if (state.auction) {
+    state.auction.startedAt += pauseDurationMs;
+  }
+  if (state.kickVote) {
+    state.kickVote.startedAt += pauseDurationMs;
+  }
+  const restoredTurnMs = state.pause.remainingTurnMs;
+  state.pause = null;
+  pushEventMessage(
+    state,
+    actor ? `${actor.name} снял игру с паузы.` : 'Пауза снята автоматически.'
+  );
+  return { ok: true, restoredTurnMs };
 }
 
 export function getCurrentPlayer(state: RoomState): Player | null {
@@ -684,8 +761,7 @@ export function calculateRent(
     if (prop.houses > 0) {
       return tile.rents[Math.min(prop.houses, tile.rents.length - 1)] ?? tile.rents[0];
     }
-    const base = tile.rents[0];
-    return hasMonopoly(state, prop.ownerId, tile.group) ? base * 2 : base;
+    return tile.rents[0];
   }
 
   return 0;
@@ -714,13 +790,13 @@ export function getTileDisplayAmount(
   if (prop.mortgaged) {
     if (typeof prop.mortgageTurnsLeft === 'number') {
       return {
-        text: `ЗАЛОГ·${prop.mortgageTurnsLeft}`,
+        text: '',
         kind: 'mortgaged',
-        ariaLabel: `в залоге, осталось ${pluralRu(prop.mortgageTurnsLeft, 'ход', 'хода', 'ходов')}`,
+        ariaLabel: `в залоге, осталось ${pluralRu(prop.mortgageTurnsLeft, 'круг', 'круга', 'кругов')}`,
       };
     }
     return {
-      text: 'ЗАЛОГ',
+      text: '',
       kind: 'mortgaged',
       ariaLabel: 'в залоге',
     };
@@ -732,9 +808,9 @@ export function getTileDisplayAmount(
     ).length;
     const mult = ownedCount >= 2 ? UTILITY_BOTH_MULTIPLIER : UTILITY_SINGLE_MULTIPLIER;
     return {
-      text: `${mult}×`,
+      text: `${formatMoney(mult)}×`,
       kind: 'rent',
-      ariaLabel: `аренда ${mult}× сумма кубиков`,
+      ariaLabel: `аренда ${formatMoney(mult)}× сумма кубиков`,
     };
   }
   const rent = calculateRent(state, tileIndex, 7);
@@ -802,7 +878,7 @@ export function getTileActionInfo(
         buildReason =
           state.turnPhase === 'awaiting_auction'
             ? 'Во время аукциона строительство недоступно'
-            : 'Сначала завершите ставку на «Аукционе»';
+            : 'Сначала завершите ставку в «Джекпоте»';
       } else if (player.inJail) {
         buildReason = 'Нельзя открывать филиалы, находясь в тюрьме';
       } else if (state.pendingDebt?.debtorId === playerId) {
@@ -1014,12 +1090,38 @@ function normalizePendingDebt(state: RoomState): void {
   }
 }
 
+function promoteNextPendingDebt(state: RoomState): void {
+  if (state.pendingDebt) return;
+  const queue = state.pendingDebtQueue;
+  if (!queue || queue.length === 0) return;
+
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    const debtor = state.players.find((p) => p.id === next.debtorId && !p.bankrupt);
+    if (!debtor || next.amount <= 0) continue;
+
+    if (next.creditorId) {
+      const cred = state.players.find((p) => p.id === next.creditorId && !p.bankrupt);
+      if (!cred) {
+        next.creditorId = null;
+        next.isRent = false;
+      }
+    }
+    state.pendingDebt = next;
+    if (debtor.balance > 0 && (!next.requireFullPayment || debtor.balance >= next.amount)) {
+      checkClearDebt(state, debtor);
+    }
+    if (state.pendingDebt) return;
+  }
+}
+
 function addDebtShare(
   state: RoomState,
   debtorId: string,
   creditorId: string | null,
   unpaid: number,
-  isRent: boolean
+  isRent: boolean,
+  reason?: string
 ): void {
   if (unpaid <= 0) return;
   const key = creditorId ?? BANK_DEBT_KEY;
@@ -1032,13 +1134,35 @@ function addDebtShare(
     existing.creditorShares = shares;
     existing.isRent = Boolean(existing.isRent && isRent && Object.keys(shares).length === 1);
     normalizePendingDebt(state);
-  } else {
+  } else if (!existing) {
     state.pendingDebt = {
       debtorId,
       creditorId,
       amount: unpaid,
       isRent,
+      ...(reason ? { reason } : {}),
     };
+  } else {
+    const queue = (state.pendingDebtQueue ??= []);
+    const queued = queue.find((d) => d.debtorId === debtorId);
+    if (queued) {
+      const shares: Record<string, number> = queued.creditorShares
+        ? { ...queued.creditorShares }
+        : { [queued.creditorId ?? BANK_DEBT_KEY]: queued.amount };
+      shares[key] = (shares[key] ?? 0) + unpaid;
+      queued.creditorShares = shares;
+      queued.amount += unpaid;
+      queued.isRent = Boolean(queued.isRent && isRent && Object.keys(shares).length === 1);
+      queued.creditorId = null;
+    } else {
+      queue.push({
+        debtorId,
+        creditorId,
+        amount: unpaid,
+        isRent,
+        ...(reason ? { reason } : {}),
+      });
+    }
   }
 }
 
@@ -1076,7 +1200,7 @@ function chargePlayer(
   }
 
   if (unpaid > 0) {
-    addDebtShare(state, debtor.id, creditorId, unpaid, isRent);
+    addDebtShare(state, debtor.id, creditorId, unpaid, isRent, reason);
 
     if (!options?.silentShortfall) {
       const paidPart =
@@ -1118,6 +1242,7 @@ function checkClearDebt(state: RoomState, player: Player): void {
       state,
       `${player.name} полностью оплатил «${label}» (${formatMoney(pay)}).`
     );
+    promoteNextPendingDebt(state);
     return;
   }
 
@@ -1174,6 +1299,7 @@ function checkClearDebt(state: RoomState, player: Player): void {
 
   if (!state.pendingDebt) {
     pushEventMessage(state, `${player.name} полностью погасил долг (${formatMoney(pay)}).`);
+    promoteNextPendingDebt(state);
   } else {
     pushEventMessage(
       state,
@@ -1184,6 +1310,7 @@ function checkClearDebt(state: RoomState, player: Player): void {
 
 export function payPendingDebt(state: RoomState, playerId: string): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Партия не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const debt = state.pendingDebt;
   if (!debt || debt.debtorId !== playerId) {
     return { ok: false, error: 'Активной задолженности нет.' };
@@ -1287,7 +1414,11 @@ function resolveTileLanding(
   diceSum: number,
   canRollAgain: boolean,
   rng: EngineRng,
-  rentOptions?: { transportMultiplier?: number; forceUtilityMultiplier?: number },
+  rentOptions?: {
+    transportMultiplier?: number;
+    forceUtilityMultiplier?: number;
+    utilityRoll?: [number, number];
+  },
   now = Date.now()
 ): void {
   const tiles = getBoardTiles(state.deckId);
@@ -1308,7 +1439,7 @@ function resolveTileLanding(
     if (hasActiveDebt || player.balance < DICE_BET_STAKE) {
       pushEventMessage(
         state,
-        `${player.name} на «Аукционе» — недостаточно средств (${formatMoney(DICE_BET_STAKE)}), ставка пропущена.`
+        `${player.name} в «Джекпоте» — недостаточно средств (${formatMoney(DICE_BET_STAKE)}), ставка пропущена.`
       );
       state.turnPhase = canRollAgain && !hasActiveDebt ? 'awaiting_roll' : 'awaiting_end_turn';
       return;
@@ -1412,7 +1543,9 @@ function resolveTileLanding(
       rentOptions?.transportMultiplier && rentOptions.transportMultiplier > 1
         ? ' (×2 по карте «Шанс»)'
         : rentOptions?.forceUtilityMultiplier
-        ? ` (${rentOptions.forceUtilityMultiplier}× кубики)`
+        ? rentOptions.utilityRoll
+          ? ` (бросок ${rentOptions.utilityRoll[0]}+${rentOptions.utilityRoll[1]}, ${formatMoney(rentOptions.forceUtilityMultiplier)}× кубики)`
+          : ` (${formatMoney(rentOptions.forceUtilityMultiplier)}× кубики)`
         : '';
     if (unpaid === 0) {
       pushEventMessage(
@@ -1441,8 +1574,25 @@ function applyCardEffect(
   rng: EngineRng,
   now = Date.now()
 ): void {
+  const econForCardText = syncLateGameEconomyEvents(state, now);
+  let effectiveDescription = card.description;
+  if (!econForCardText.goBonusActive && card.type === 'move') {
+    if (card.targetIndex === 0) {
+      effectiveDescription =
+        card.deck === 'chest'
+          ? 'Вернитесь на клетку «Старт» (бонус «Старта» отключён после 50 мин).'
+          : 'Перейдите на клетку «Старт» (бонус «Старта» отключён после 50 мин).';
+    } else if (effectiveDescription.includes('За «Старт»')) {
+      effectiveDescription = effectiveDescription.replace(
+        /За «Старт» — [^.]+\./,
+        'Бонус «Старта» отключён (50+ мин).'
+      );
+    }
+  }
+
   state.activeCard = {
     ...card,
+    description: effectiveDescription,
     drawnByPlayerId: player.id,
     drawnAt: now,
   };
@@ -1507,37 +1657,42 @@ function applyCardEffect(
     }
     case 'collect_all': {
       const amount = card.amount ?? 50 * ECONOMY_SCALE;
+      const others = state.players.filter((o) => o.id !== player.id && !o.bankrupt);
       let totalCollected = 0;
-      let payersCount = 0;
-      for (const other of state.players) {
-        if (other.id !== player.id && !other.bankrupt) {
-          const transfer = Math.min(amount, Math.max(0, other.balance));
-          if (transfer > 0) {
-            other.balance -= transfer;
-            player.balance += transfer;
-            totalCollected += transfer;
-            payersCount += 1;
-            pushDelta(state, other.id, -transfer, card.title);
-            pushDelta(state, player.id, transfer, card.title);
-          }
+      let totalUnpaid = 0;
+      const debtors: string[] = [];
+
+      for (const other of others) {
+        const { paidNow, unpaid } = chargePlayer(state, other, amount, player.id, card.title, {
+          silentShortfall: true,
+          isRent: false,
+        });
+        totalCollected += paidNow;
+        if (unpaid > 0) {
+          totalUnpaid += unpaid;
+          debtors.push(`${other.name} (${formatMoney(unpaid)})`);
         }
       }
-      if (totalCollected > 0) {
-        const detail =
-          totalCollected === payersCount * amount
-            ? `по ${formatMoney(amount)} с ${payersCount} ${payersCount === 1 ? 'игрока' : 'игроков'}`
-            : `с ${payersCount} ${payersCount === 1 ? 'игрока' : 'игроков'}`;
-        pushEventMessage(
-          state,
-          `${player.name} вытянул «${deckLabel}» — ${card.title}: собрал ${formatMoney(totalCollected)} (${detail}).`
-        );
-        checkClearDebt(state, player);
+
+      if (others.length > 0) {
+        if (totalUnpaid === 0) {
+          pushEventMessage(
+            state,
+            `${player.name} вытянул «${deckLabel}» — ${card.title}: собрал ${formatMoney(totalCollected)} (по ${formatMoney(amount)} с ${others.length} ${others.length === 1 ? 'игрока' : 'игроков'}).`
+          );
+        } else {
+          pushEventMessage(
+            state,
+            `${player.name} вытянул «${deckLabel}» — ${card.title}: собрал ${formatMoney(totalCollected)}, должны доплатить: ${debtors.join(', ')}.`
+          );
+        }
+        if (totalCollected > 0) {
+          checkClearDebt(state, player);
+        }
       } else {
-        pushEventMessage(
-          state,
-          `${player.name} вытянул «${deckLabel}» — ${card.title}: у соперников нет средств для выплаты.`
-        );
+        pushEventMessage(state, `${player.name} вытянул «${deckLabel}» — ${card.title}.`);
       }
+
       state.turnPhase =
         canRollAgain && state.pendingDebt?.debtorId !== player.id
           ? 'awaiting_roll'
@@ -1757,11 +1912,34 @@ function applyCardEffect(
         isDouble: canRollAgain,
         timestamp: now,
       };
-      const rentOptions =
-        kind === 'transport'
-          ? { transportMultiplier: card.rentMultiplier ?? 2 }
-          : { forceUtilityMultiplier: card.rentMultiplier ?? UTILITY_BOTH_MULTIPLIER };
-      resolveTileLanding(state, player, diceSum, canRollAgain, rng, rentOptions, now);
+      let effectiveDiceSum = diceSum;
+      let rentOptions: {
+        transportMultiplier?: number;
+        forceUtilityMultiplier?: number;
+        utilityRoll?: [number, number];
+      };
+      if (kind === 'transport') {
+        rentOptions = { transportMultiplier: card.rentMultiplier ?? 2 };
+      } else {
+        const targetProp = state.properties[target];
+        const isOwnedByOther = Boolean(
+          targetProp?.ownerId && targetProp.ownerId !== player.id && !targetProp.mortgaged
+        );
+        if (isOwnedByOther) {
+          const u1 = rng.die();
+          const u2 = rng.die();
+          effectiveDiceSum = u1 + u2;
+          rentOptions = {
+            forceUtilityMultiplier: card.rentMultiplier ?? UTILITY_BOTH_MULTIPLIER,
+            utilityRoll: [u1, u2],
+          };
+        } else {
+          rentOptions = {
+            forceUtilityMultiplier: card.rentMultiplier ?? UTILITY_BOTH_MULTIPLIER,
+          };
+        }
+      }
+      resolveTileLanding(state, player, effectiveDiceSum, canRollAgain, rng, rentOptions, now);
       break;
     }
     case 'move_relative': {
@@ -1808,16 +1986,24 @@ export function rollDice(
   now = Date.now()
 ): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Партия не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас ход другого игрока.' };
   if (state.turnPhase !== 'awaiting_roll') return { ok: false, error: 'Бросок сейчас недоступен.' };
-  if (state.pendingDebt && state.pendingDebt.debtorId === playerId) {
-    return { ok: false, error: 'Сначала погасите задолженность.' };
+  if (state.pendingDebt) {
+    return {
+      ok: false,
+      error:
+        state.pendingDebt.debtorId === playerId
+          ? 'Сначала погасите задолженность.'
+          : 'Ожидание погашения задолженности другим игроком.',
+    };
   }
 
   // If the match crossed 90m while idle on awaiting_roll, charge crisis tax before rolling
   applyLateGameCrisisTaxIfNeeded(state, current, now);
-  if (state.pendingDebt && state.pendingDebt.debtorId === playerId) {
+  const crisisDebt = ((): RoomState['pendingDebt'] => state.pendingDebt)();
+  if (crisisDebt && crisisDebt.debtorId === playerId) {
     return { ok: true };
   }
 
@@ -1970,13 +2156,20 @@ function movePlayerForward(
 }
 
 export function payJailBail(state: RoomState, playerId: string): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (!current.inJail || state.turnPhase !== 'awaiting_roll') {
     return { ok: false, error: 'Оплата залога сейчас недоступна.' };
   }
-  if (state.pendingDebt?.debtorId === playerId) {
-    return { ok: false, error: 'Сначала погасите задолженность.' };
+  if (state.pendingDebt) {
+    return {
+      ok: false,
+      error:
+        state.pendingDebt.debtorId === playerId
+          ? 'Сначала погасите задолженность.'
+          : 'Ожидание погашения задолженности другим игроком.',
+    };
   }
   if (current.balance < JAIL_BAIL) {
     return { ok: false, error: 'Недостаточно средств для залога.' };
@@ -1990,10 +2183,17 @@ export function payJailBail(state: RoomState, playerId: string): ActionResult {
 }
 
 export function useJailFreeCard(state: RoomState, playerId: string): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
-  if (state.pendingDebt?.debtorId === playerId) {
-    return { ok: false, error: 'Сначала погасите задолженность.' };
+  if (state.pendingDebt) {
+    return {
+      ok: false,
+      error:
+        state.pendingDebt.debtorId === playerId
+          ? 'Сначала погасите задолженность.'
+          : 'Ожидание погашения задолженности другим игроком.',
+    };
   }
   if (!current.inJail || current.jailFreeCards <= 0 || state.turnPhase !== 'awaiting_roll') {
     return { ok: false, error: 'Карта освобождения недоступна.' };
@@ -2008,13 +2208,20 @@ export function useJailFreeCard(state: RoomState, playerId: string): ActionResul
 }
 
 export function buyCurrentProperty(state: RoomState, playerId: string): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (state.turnPhase !== 'awaiting_decision') {
     return { ok: false, error: 'Нет корпорации для покупки.' };
   }
-  if (state.pendingDebt?.debtorId === playerId) {
-    return { ok: false, error: 'Сначала погасите задолженность.' };
+  if (state.pendingDebt) {
+    return {
+      ok: false,
+      error:
+        state.pendingDebt.debtorId === playerId
+          ? 'Сначала погасите задолженность.'
+          : 'Ожидание погашения задолженности другим игроком.',
+    };
   }
   const tiles = getBoardTiles(state.deckId);
   const tile = tiles[current.position];
@@ -2047,10 +2254,11 @@ export function playDiceBet(
   rng: EngineRng = defaultRng
 ): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Партия не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (state.turnPhase !== 'awaiting_dice_bet') {
-    return { ok: false, error: 'Ставка на «Аукционе» сейчас недоступна.' };
+    return { ok: false, error: 'Ставка в «Джекпоте» сейчас недоступна.' };
   }
   if (!Array.isArray(rawPicks)) {
     return { ok: false, error: 'Выберите от 1 до 3 чисел на кубике.' };
@@ -2071,7 +2279,7 @@ export function playDiceBet(
   const delta = won ? reward : -DICE_BET_STAKE;
 
   current.balance += delta;
-  pushDelta(state, current.id, delta, 'Аукцион');
+  pushDelta(state, current.id, delta, 'Джекпот');
   state.activeCard = null;
   state.lastRentEvent = null;
   state.lastDiceBetResult = {
@@ -2087,12 +2295,12 @@ export function playDiceBet(
   if (won) {
     pushEventMessage(
       state,
-      `${current.name} на «Аукционе» поставил на [${uniquePicks.join(', ')}], выпало ${rolled} — выигрыш +${formatMoney(reward)}!`
+      `${current.name} в «Джекпоте» поставил на [${uniquePicks.join(', ')}], выпало ${rolled} — выигрыш +${formatMoney(reward)}!`
     );
   } else {
     pushEventMessage(
       state,
-      `${current.name} на «Аукционе» поставил на [${uniquePicks.join(', ')}], выпало ${rolled} — проигрыш −${formatMoney(DICE_BET_STAKE)}.`
+      `${current.name} в «Джекпоте» поставил на [${uniquePicks.join(', ')}], выпало ${rolled} — проигрыш −${formatMoney(DICE_BET_STAKE)}.`
     );
   }
 
@@ -2104,13 +2312,14 @@ export function playDiceBet(
 
 export function skipDiceBet(state: RoomState, playerId: string): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Партия не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (state.turnPhase !== 'awaiting_dice_bet') {
-    return { ok: false, error: 'Ставка на «Аукционе» сейчас недоступна.' };
+    return { ok: false, error: 'Ставка в «Джекпоте» сейчас недоступна.' };
   }
 
-  pushEventMessage(state, `${current.name} пропустил «Аукцион».`);
+  pushEventMessage(state, `${current.name} пропустил «Джекпот».`);
   const canRollAgain =
     state.dice[0] === state.dice[1] && current.doublesStreak > 0 && !current.inJail;
   state.turnPhase = canRollAgain ? 'awaiting_roll' : 'awaiting_end_turn';
@@ -2160,6 +2369,7 @@ function advanceOrConcludeAuction(
 }
 
 export function startAuction(state: RoomState, playerId: string): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (state.turnPhase !== 'awaiting_decision') {
@@ -2181,6 +2391,7 @@ export function placeAuctionBid(
   playerId: string,
   amount: number
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const auction = state.auction;
   if (!auction || state.turnPhase !== 'awaiting_auction') {
     return { ok: false, error: 'Аукцион не активен.' };
@@ -2218,6 +2429,7 @@ export function placeAuctionBid(
 }
 
 export function passAuction(state: RoomState, playerId: string): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const auction = state.auction;
   if (!auction || state.turnPhase !== 'awaiting_auction') {
     return { ok: false, error: 'Аукцион не активен.' };
@@ -2276,6 +2488,7 @@ export function buildHouse(
   playerId: string,
   tileIndex: number
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const info = getTileActionInfo(state, playerId, tileIndex);
   if (!info.canBuild) {
     return { ok: false, error: info.buildReason ?? 'Открытие филиала недоступно.' };
@@ -2303,6 +2516,7 @@ export function sellHouse(
   playerId: string,
   tileIndex: number
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const info = getTileActionInfo(state, playerId, tileIndex);
   if (!info.canSell) {
     return { ok: false, error: info.sellReason ?? 'Продажа филиала недоступна.' };
@@ -2329,6 +2543,7 @@ export function mortgageProperty(
   playerId: string,
   tileIndex: number
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const info = getTileActionInfo(state, playerId, tileIndex);
   if (!info.canMortgage) {
     return { ok: false, error: info.mortgageReason ?? 'Залог недоступен.' };
@@ -2354,6 +2569,7 @@ export function unmortgageProperty(
   playerId: string,
   tileIndex: number
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const info = getTileActionInfo(state, playerId, tileIndex);
   if (!info.canUnmortgage) {
     return { ok: false, error: info.unmortgageReason ?? 'Выкуп недоступен.' };
@@ -2380,6 +2596,7 @@ export function proposeTrade(
   requestProperties: number[]
 ): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Игра не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   if (state.turnPhase === 'awaiting_auction') {
     return { ok: false, error: 'Во время аукциона обмен недоступен.' };
   }
@@ -2481,6 +2698,7 @@ export function respondTrade(
   tradeId: string,
   accept: boolean
 ): ActionResult {
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const trade = state.trades.find((t) => t.id === tradeId && t.status === 'pending');
   if (!trade) return { ok: false, error: 'Сделка не найдена.' };
 
@@ -2577,15 +2795,31 @@ export function respondTrade(
 
 function reassignDebtCreditorToBank(state: RoomState, eliminatedCreditorId: string): void {
   const debt = state.pendingDebt;
-  if (!debt) return;
-  if (debt.creditorShares && debt.creditorShares[eliminatedCreditorId]) {
-    const share = debt.creditorShares[eliminatedCreditorId];
-    delete debt.creditorShares[eliminatedCreditorId];
-    debt.creditorShares[BANK_DEBT_KEY] = (debt.creditorShares[BANK_DEBT_KEY] ?? 0) + share;
-    normalizePendingDebt(state);
-  } else if (debt.creditorId === eliminatedCreditorId) {
-    debt.creditorId = null;
-    debt.isRent = false;
+  if (debt) {
+    if (debt.creditorShares && debt.creditorShares[eliminatedCreditorId]) {
+      const share = debt.creditorShares[eliminatedCreditorId];
+      delete debt.creditorShares[eliminatedCreditorId];
+      debt.creditorShares[BANK_DEBT_KEY] = (debt.creditorShares[BANK_DEBT_KEY] ?? 0) + share;
+      normalizePendingDebt(state);
+    } else if (debt.creditorId === eliminatedCreditorId) {
+      debt.creditorId = null;
+      debt.isRent = false;
+    }
+  }
+  if (state.pendingDebtQueue && state.pendingDebtQueue.length > 0) {
+    state.pendingDebtQueue = state.pendingDebtQueue.filter(
+      (q) => q.debtorId !== eliminatedCreditorId
+    );
+    for (const q of state.pendingDebtQueue) {
+      if (q.creditorShares && q.creditorShares[eliminatedCreditorId]) {
+        const share = q.creditorShares[eliminatedCreditorId];
+        delete q.creditorShares[eliminatedCreditorId];
+        q.creditorShares[BANK_DEBT_KEY] = (q.creditorShares[BANK_DEBT_KEY] ?? 0) + share;
+      } else if (q.creditorId === eliminatedCreditorId) {
+        q.creditorId = null;
+        q.isRent = false;
+      }
+    }
   }
 }
 
@@ -2595,6 +2829,7 @@ export function declareBankruptcy(
   now = Date.now()
 ): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Игра не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const player = state.players.find((p) => p.id === playerId);
   if (!player || player.bankrupt) return { ok: false, error: 'Игрок уже банкрот.' };
 
@@ -2694,9 +2929,9 @@ export function declareBankruptcy(
 
   if (state.pendingDebt?.debtorId === player.id) {
     state.pendingDebt = null;
-  } else {
-    reassignDebtCreditorToBank(state, player.id);
   }
+  reassignDebtCreditorToBank(state, player.id);
+  promoteNextPendingDebt(state);
 
   for (const trade of state.trades) {
     if (
@@ -2782,9 +3017,9 @@ function executeKickPlayer(state: RoomState, targetPlayerId: string, now = Date.
 
   if (state.pendingDebt?.debtorId === target.id) {
     state.pendingDebt = null;
-  } else {
-    reassignDebtCreditorToBank(state, target.id);
   }
+  reassignDebtCreditorToBank(state, target.id);
+  promoteNextPendingDebt(state);
 
   for (const trade of state.trades) {
     if (
@@ -3031,13 +3266,20 @@ export function cancelKickVote(state: RoomState, requesterId: string): ActionRes
 
 export function endTurn(state: RoomState, playerId: string, now = Date.now()): ActionResult {
   if (state.status !== 'playing') return { ok: false, error: 'Игра не активна.' };
+  if (state.pause) return { ok: false, error: 'Игра на паузе.' };
   const current = getCurrentPlayer(state);
   if (!current || current.id !== playerId) return { ok: false, error: 'Сейчас не ваш ход.' };
   if (state.turnPhase !== 'awaiting_end_turn') {
     return { ok: false, error: 'Сначала завершите текущее действие.' };
   }
-  if (state.pendingDebt && state.pendingDebt.debtorId === playerId) {
-    return { ok: false, error: 'Погасите долг (продайте филиалы, заложите активы или объявите банкротство).' };
+  if (state.pendingDebt) {
+    return {
+      ok: false,
+      error:
+        state.pendingDebt.debtorId === playerId
+          ? 'Погасите долг (продайте филиалы, заложите активы или объявите банкротство).'
+          : 'Ожидание погашения задолженности другим игроком.',
+    };
   }
 
   // Decrement mortgage expiry timers once per completed owner turn
@@ -3106,6 +3348,9 @@ export function checkVictory(state: RoomState): boolean {
     const winner = solvent[0] ?? state.players[0];
     state.status = 'finished';
     state.turnDeadlineAt = null;
+    state.pause = null;
+    state.pendingDebt = null;
+    state.pendingDebtQueue = [];
     const durationSec = state.startedAt
       ? Math.max(1, Math.round((Date.now() - state.startedAt) / 1000))
       : 0;
@@ -3175,7 +3420,7 @@ export function runBotStep(
   rng: EngineRng = defaultRng,
   now = Date.now()
 ): boolean {
-  if (state.status !== 'playing') return false;
+  if (state.status !== 'playing' || state.pause) return false;
 
   const botTrade = state.trades.find((t) => {
     if (t.status !== 'pending') return false;
@@ -3243,32 +3488,35 @@ export function runBotStep(
     return false;
   }
 
-  const current = getCurrentPlayer(state);
-  if (!current || !current.isBot || current.bankrupt) return false;
+  // Resolve pending debt for any bot (whether active turn or off-turn via collect_all)
+  if (state.pendingDebt) {
+    const debtor = state.players.find((p) => p.id === state.pendingDebt?.debtorId);
+    if (!debtor || debtor.bankrupt || !debtor.isBot) return false;
 
-  // Debt resolution: strictly use legal sell/mortgage checks to avoid infinite loops
-  if (state.pendingDebt && state.pendingDebt.debtorId === current.id) {
     const ownedIndices = Object.entries(state.properties)
-      .filter(([, p]) => p.ownerId === current.id)
+      .filter(([, p]) => p.ownerId === debtor.id)
       .map(([idx]) => Number(idx));
 
-    const sellableTile = ownedIndices.find((idx) => getTileActionInfo(state, current.id, idx).canSell);
+    const sellableTile = ownedIndices.find((idx) => getTileActionInfo(state, debtor.id, idx).canSell);
     if (sellableTile !== undefined) {
-      sellHouse(state, current.id, sellableTile);
+      sellHouse(state, debtor.id, sellableTile);
       return true;
     }
 
     const mortgageableTile = ownedIndices.find(
-      (idx) => getTileActionInfo(state, current.id, idx).canMortgage
+      (idx) => getTileActionInfo(state, debtor.id, idx).canMortgage
     );
     if (mortgageableTile !== undefined) {
-      mortgageProperty(state, current.id, mortgageableTile);
+      mortgageProperty(state, debtor.id, mortgageableTile);
       return true;
     }
 
-    declareBankruptcy(state, current.id, now);
+    declareBankruptcy(state, debtor.id, now);
     return true;
   }
+
+  const current = getCurrentPlayer(state);
+  if (!current || !current.isBot || current.bankrupt) return false;
 
   if (state.turnPhase === 'awaiting_roll') {
     if (current.inJail) {
@@ -3434,7 +3682,7 @@ export function resolveTurnTimeout(
   rng: EngineRng = defaultRng,
   now = Date.now()
 ): boolean {
-  if (state.status !== 'playing') return false;
+  if (state.status !== 'playing' || state.pause) return false;
   state.turnDeadlineAt = null;
 
   if (state.pendingDebt) {
@@ -3480,7 +3728,7 @@ export function resolveTurnTimeout(
   }
 
   if (state.turnPhase === 'awaiting_dice_bet') {
-    pushEventMessage(state, `Время решения вышло — «Шанс-кубик» пропущен.`);
+    pushEventMessage(state, `Время решения вышло — «Джекпот» пропущен.`);
     const res = skipDiceBet(state, current.id);
     return res.ok;
   }

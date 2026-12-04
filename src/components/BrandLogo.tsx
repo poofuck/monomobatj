@@ -21,95 +21,101 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     render: (fg) => (
       <>
         <path
-          d="M12 5.8C14.7 9.4 16.5 11.7 16.5 14C16.5 16.4 14.5 18.2 12 18.2C9.5 18.2 7.5 16.4 7.5 14C7.5 11.7 9.3 9.4 12 5.8Z"
+          d="M12 5C15 9.1 17 11.7 17 14.2C17 16.9 14.8 19 12 19C9.2 19 7 16.9 7 14.2C7 11.7 9 9.1 12 5Z"
           fill={fg}
         />
-        <path d="M9.6 14.8L11.6 12.2L13.1 14L14.3 12.7L15.4 14.8H9.6Z" fill="#0284C7" />
+        <path d="M9.1 15.3L11.4 12L13 14.1L14.3 12.6L15.7 15.3H9.1Z" fill="#0284C7" />
+        <path d="M10.7 13L11.4 12L12.1 13H10.7Z" fill="#E0F2FE" />
       </>
     ),
   },
   paykar: {
-    bg: '#E53935',
+    bg: '#009944',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
         <path
-          d="M7.5 17.2V7.2H13.4C15.5 7.2 16.8 8.5 16.8 10.3C16.8 12.1 15.5 13.4 13.4 13.4H10.2V17.2H7.5Z"
+          d="M7.2 17V8.2H16.8V17H14.2V10.6H9.8V17H7.2Z"
           fill={fg}
         />
-        <circle cx="15.6" cy="15.8" r="1.7" fill="#FDE047" />
+        <path
+          d="M12.2 6.6C13.8 5.2 16 5.2 17.2 6.6C15.6 7.5 13.7 7.6 12.2 6.6Z"
+          fill="#BEF264"
+        />
       </>
     ),
   },
   tcell: {
-    bg: '#6D28D9',
+    bg: '#6C2C91',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
         <path
-          d="M6.8 8H17.2M12 8V17.2"
-          stroke={fg}
-          strokeWidth="2.6"
-          strokeLinecap="round"
+          d="M5.6 7.8C5.6 6.5 6.7 5.6 8 5.6H16C17.3 5.6 18.4 6.5 18.4 7.8V13.8C18.4 15.1 17.3 16 16 16H11.2L8 18.4V16C6.7 16 5.6 15.1 5.6 13.8V7.8Z"
+          fill={fg}
         />
         <path
-          d="M15.6 12.2C16.8 12.9 17.4 14.1 17.4 15.5"
-          stroke="#C4B5FD"
-          strokeWidth="1.7"
+          d="M8.8 8.7H15.2M12 8.7V13.9"
+          stroke="#6C2C91"
+          strokeWidth="2.1"
           strokeLinecap="round"
-          fill="none"
         />
       </>
     ),
   },
   babilon: {
-    bg: '#1E3A8A',
-    fg: '#FBBF24',
+    bg: '#D91F26',
+    fg: '#FFFFFF',
     render: (fg) => (
       <>
         <path
-          d="M8.2 7H13.2C14.8 7 15.8 7.9 15.8 9.2C15.8 10.3 15.1 11.1 14 11.4C15.4 11.7 16.3 12.7 16.3 14.1C16.3 15.8 15 17 13.1 17H8.2V7Z"
+          d="M7.6 6.8H13C14.7 6.8 15.8 7.7 15.8 9.1C15.8 10.2 15.1 11 14 11.4C15.4 11.7 16.3 12.7 16.3 14.1C16.3 15.8 15 17 13 17H7.6V6.8Z"
           stroke={fg}
           strokeWidth="2.1"
           strokeLinejoin="round"
           fill="none"
         />
-        <path d="M8.2 11.7H13.6" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+        <path d="M7.6 11.6H13.4" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+        <path d="M16.2 7.2C17.4 7.8 18.2 9 18.2 10.4" stroke="#FBBF24" strokeWidth="1.6" strokeLinecap="round" fill="none" />
       </>
     ),
   },
   alif: {
-    bg: '#10B981',
+    bg: '#23B563',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
         <path
-          d="M7.2 17L12 6.8L16.8 17"
+          d="M15.4 6.6C12.2 7.2 9.4 9.8 8.8 13.4C8.4 15.8 9.8 17.4 12.1 17.4C14.4 17.4 15.8 15.8 15.8 13.3V6.6H15.4Z"
           stroke={fg}
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
         />
-        <path d="M9.4 13.5H14.6" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+        <circle cx="15.8" cy="17.2" r="1.3" fill={fg} />
       </>
     ),
   },
   dushanbecity: {
-    bg: '#0F766E',
+    bg: '#14234B',
     fg: '#FFFFFF',
     render: (fg) => (
-      <text
-        x="12"
-        y="15.5"
-        textAnchor="middle"
-        fill={fg}
-        fontSize="10"
-        fontWeight="800"
-        fontFamily="Manrope, sans-serif"
-      >
-        DC
-      </text>
+      <>
+        <rect x="4.5" y="16.8" width="15" height="1.7" rx="0.85" fill="#38BDF8" />
+        <text
+          x="12"
+          y="14.6"
+          textAnchor="middle"
+          fill={fg}
+          fontSize="9.8"
+          fontWeight="900"
+          letterSpacing="0.02em"
+          fontFamily="Manrope, sans-serif"
+        >
+          DC
+        </text>
+      </>
     ),
   },
   somonair: {
@@ -118,55 +124,71 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     render: (fg) => (
       <>
         <path
-          d="M5.8 15.4C9.5 13 13.2 9.8 18.2 7.4C16.4 11.6 13.6 14.8 9.2 16.8L5.8 15.4Z"
+          d="M6.8 11.2L8.4 7.4L10.6 9.8L12 6.6L13.4 9.8L15.6 7.4L17.2 11.2H6.8Z"
           fill={fg}
         />
-        <path d="M9.5 11.2L14.5 9.2" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" />
+        <path
+          d="M6 15.8C9.4 14.3 13.4 13.4 18 13.2C15.8 15.5 12.6 17.1 8.4 17.6L6 15.8Z"
+          fill="#FFFFFF"
+        />
       </>
     ),
   },
   barqitojik: {
-    bg: '#0369A1',
-    fg: '#FDE047',
+    bg: '#0B4F8A',
+    fg: '#FACC15',
     render: (fg) => (
-      <path
-        d="M13.4 5.5L7.4 13.2H11.6L10.6 18.5L16.6 10.8H12.4L13.4 5.5Z"
-        fill={fg}
-      />
+      <>
+        <path
+          d="M13.2 5.4L7.8 12.6H11.6L10.8 17.6L16.2 10.4H12.4L13.2 5.4Z"
+          fill={fg}
+        />
+        <path
+          d="M6.2 18.2C8.4 17 10.4 17 12 18.2C13.6 19.4 15.6 19.4 17.8 18.2"
+          stroke="#7DD3FC"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          fill="none"
+        />
+      </>
     ),
   },
   eskhata: {
-    bg: '#0B4F9E',
+    bg: '#23A3DC',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path
-        d="M16 7.5H8.5V16.5H16M8.5 12H14.5"
-        stroke={fg}
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
+      <>
+        <path
+          d="M15.4 7.4C14.1 6.5 12.4 6.2 10.7 6.8C8 7.7 6.6 10.6 7.5 13.4C8.4 16.2 11.4 17.7 14.2 16.8C15.2 16.5 16 15.9 16.6 15.1C14.3 15.6 11.9 14.2 11.2 11.9C10.5 9.6 11.8 7.3 14.1 6.7C14.6 6.6 15 6.9 15.4 7.4Z"
+          fill="#F4C467"
+        />
+        <path
+          d="M12.2 10.2H16.6M12.2 12.5H15.8"
+          stroke={fg}
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+      </>
     ),
   },
   talco: {
-    bg: '#334155',
-    fg: '#93C5FD',
+    bg: '#1E4D8C',
+    fg: '#E2E8F0',
     render: (fg) => (
       <>
         <polygon
-          points="12,5.8 17.5,9 17.5,15 12,18.2 6.5,15 6.5,9"
+          points="12,5.6 17.6,8.8 17.6,15.2 12,18.4 6.4,15.2 6.4,8.8"
           stroke={fg}
           strokeWidth="1.9"
-          fill="none"
+          fill="#0F2D59"
         />
         <text
           x="12"
           y="14.7"
           textAnchor="middle"
           fill="#FFFFFF"
-          fontSize="7.4"
-          fontWeight="800"
+          fontSize="7.6"
+          fontWeight="900"
           fontFamily="Manrope, sans-serif"
         >
           Al
@@ -179,9 +201,10 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <circle cx="8.8" cy="12" r="2.2" fill={fg} />
-        <circle cx="15.2" cy="9.2" r="1.8" fill={fg} />
-        <circle cx="15.2" cy="14.8" r="1.8" fill={fg} />
+        <circle cx="12" cy="12" r="6.8" stroke={fg} strokeWidth="1.5" fill="none" />
+        <circle cx="9.6" cy="12" r="1.7" fill={fg} />
+        <circle cx="14.4" cy="9.6" r="1.45" fill="#731982" />
+        <circle cx="14.4" cy="14.4" r="1.45" fill={fg} />
       </>
     ),
   },
@@ -213,10 +236,13 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#15803D',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path
-        d="M7.2 16.8L12 6.8L16.8 16.8H14.2L12 12L9.8 16.8H7.2Z"
-        fill={fg}
-      />
+      <>
+        <path
+          d="M6.8 16.8L11.6 6.8H13.4L17.6 16.8H15L14.1 14.4H10.1L9.2 16.8H6.8ZM10.8 12.4H13.4L12.1 9.1L10.8 12.4Z"
+          fill={fg}
+        />
+        <circle cx="16.4" cy="7.4" r="1.6" fill="#FACC15" />
+      </>
     ),
   },
   obizulol: {
@@ -1337,10 +1363,20 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   wish: {
-    bg: '#2FB7EC',
-    fg: '#FFFFFF',
+    bg: '#00D67D',
+    fg: '#111827',
     render: (fg) => (
-      <path d="M6.4 9.4L8.6 15.2L11.8 10.2L14.8 15.2L17.6 9.4" stroke={fg} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <>
+        <path
+          d="M5.8 9.2L8.1 15.6L11.6 10.6L14.6 15.6L17.4 8.6"
+          stroke={fg}
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+        <path d="M16.2 7.2L18.4 8.2L17.2 10.2" stroke={fg} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </>
     ),
   },
   groupon: {
@@ -1394,9 +1430,14 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#00AFF0',
     fg: '#FFFFFF',
     render: (fg) => (
-      <text x="12" y="16" textAnchor="middle" fill={fg} fontSize="12.5" fontWeight="900" fontFamily="Manrope, sans-serif">
-        S
-      </text>
+      <>
+        <circle cx="8.6" cy="8.8" r="3.4" fill="#0078D4" opacity="0.45" />
+        <circle cx="15.4" cy="15.2" r="3.4" fill="#0078D4" opacity="0.45" />
+        <circle cx="12" cy="12" r="6.4" fill="#008AD7" />
+        <text x="12" y="15.6" textAnchor="middle" fill={fg} fontSize="11.2" fontWeight="900" fontFamily="Manrope, sans-serif">
+          S
+        </text>
+      </>
     ),
   },
   viber: {
@@ -1848,7 +1889,14 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#00A82D',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path d="M7.6 9.5C7.6 8 9 7 11.5 7H15.5C16.6 7 17.4 8 17.4 9.4V13.8C17.4 15.6 16 17 14 17H11.8V14.8H14V13.4H9.6C8.4 13.4 7.6 12.4 7.6 11V9.5Z" fill={fg} />
+      <>
+        <path
+          d="M8.5 7.4C8.5 6.8 9.2 6.4 10.2 6.4H14.6L16.8 8.6V14.4C16.8 16.2 15.4 17.6 13.5 17.6H11.4C10.5 17.6 10 17 10 16.2C10 15.4 10.6 15 11.4 15H12.8V13.8H9.2C7.8 13.8 6.8 12.8 6.8 11.4V9.8C6.8 8.4 7.6 7.4 8.5 7.4Z"
+          fill={fg}
+        />
+        <path d="M14.4 6.4V8.8H16.8" fill="#00A82D" />
+        <circle cx="11.4" cy="10.4" r="0.95" fill="#00A82D" />
+      </>
     ),
   },
   kickstarter: {
@@ -1954,10 +2002,10 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   tumblr: {
-    bg: '#35465C',
+    bg: '#001935',
     fg: '#FFFFFF',
     render: (fg) => (
-      <text x="12" y="16" textAnchor="middle" fill={fg} fontSize="12.5" fontWeight="900" fontFamily="Georgia, serif">
+      <text x="12" y="16.4" textAnchor="middle" fill={fg} fontSize="13.5" fontWeight="900" fontFamily="Georgia, serif">
         t
       </text>
     ),
@@ -1995,9 +2043,12 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#111827',
     fg: '#FFFFFF',
     render: (fg) => (
-      <text x="12" y="15.8" textAnchor="middle" fill={fg} fontSize="11.5" fontWeight="900" fontFamily="Manrope, sans-serif">
-        9G
-      </text>
+      <>
+        <path
+          d="M12 5.4L17.6 8.6V15.4L12 18.6L6.4 15.4V13.5L12 16.6L15.6 14.5V11.6L12 13.6L6.4 10.4V8.6L12 5.4ZM12 7.5L8.7 9.4L12 11.3L15.3 9.4L12 7.5Z"
+          fill={fg}
+        />
+      </>
     ),
   },
   deviantart: {
@@ -2072,10 +2123,14 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     fg: '#FFFFFF',
     render: () => (
       <>
-        <rect x="6.5" y="7" width="11" height="3.2" rx="0.8" fill="#8B5CF6" />
-        <rect x="6.5" y="10.6" width="11" height="3.2" rx="0.8" fill="#3B82F6" />
-        <rect x="6.5" y="14.2" width="11" height="3.2" rx="0.8" fill="#22C55E" />
-        <rect x="11" y="6.6" width="2" height="11.2" fill="#FBBF24" />
+        <rect x="6" y="6.4" width="12" height="3.3" rx="0.8" fill="#A855F7" />
+        <rect x="6" y="10.3" width="12" height="3.3" rx="0.8" fill="#2563EB" />
+        <rect x="6" y="14.2" width="12" height="3.3" rx="0.8" fill="#22C55E" />
+        <rect x="16.2" y="7.1" width="1.4" height="1.9" rx="0.3" fill="#FFFFFF" opacity="0.85" />
+        <rect x="16.2" y="11" width="1.4" height="1.9" rx="0.3" fill="#FFFFFF" opacity="0.85" />
+        <rect x="16.2" y="14.9" width="1.4" height="1.9" rx="0.3" fill="#FFFFFF" opacity="0.85" />
+        <rect x="10.7" y="5.8" width="2.6" height="12.4" rx="0.5" fill="#F59E0B" />
+        <rect x="11.3" y="10.8" width="1.4" height="2.2" rx="0.3" fill="#78350F" />
       </>
     ),
   },
@@ -2087,12 +2142,12 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   smart: {
-    bg: '#F59E0B',
-    fg: '#111827',
+    bg: '#111827',
+    fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <path d="M13.5 8.2C10.8 8.2 8.8 9.8 8.8 12C8.8 14.2 10.8 15.8 13.5 15.8" stroke={fg} strokeWidth="2.1" strokeLinecap="round" fill="none" />
-        <polygon points="14.4,9.6 17.8,12 14.4,14.4" fill={fg} />
+        <path d="M12.6 8.1C9.8 8.1 7.6 9.8 7.6 12C7.6 14.2 9.8 15.9 12.6 15.9" stroke={fg} strokeWidth="2.2" strokeLinecap="round" fill="none" />
+        <polygon points="13.6,8.8 18,12 13.6,15.2" fill="#F59E0B" />
       </>
     ),
   },
@@ -2356,7 +2411,7 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <circle cx="12" cy="12.5" r="5.6" fill="#FFFFFF" />
+        <circle cx="12" cy="12.5" r="5.6" fill={fg} />
         <text x="12" y="15.8" textAnchor="middle" fill="#E31E24" fontSize="10" fontWeight="800" fontFamily="Manrope, sans-serif">
           5
         </text>
@@ -2521,12 +2576,16 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   belavia: {
-    bg: '#1E50A2',
+    bg: '#0057B8',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <circle cx="12" cy="12" r="2.2" fill="#93C5FD" />
-        <path d="M12 5.6L13.5 9.6L17.6 8.8L14.4 12L17.6 15.2L13.5 14.4L12 18.4L10.5 14.4L6.4 15.2L9.6 12L6.4 8.8L10.5 9.6Z" fill={fg} opacity="0.92" />
+        <path
+          d="M12 5.4L13.4 9.2L17.2 7.8L14.8 11.2L18.4 12L14.8 12.8L17.2 16.2L13.4 14.8L12 18.6L10.6 14.8L6.8 16.2L9.2 12.8L5.6 12L9.2 11.2L6.8 7.8L10.6 9.2Z"
+          fill={fg}
+        />
+        <circle cx="12" cy="12" r="2.2" fill="#0057B8" />
+        <circle cx="12" cy="12" r="1.1" fill="#93C5FD" />
       </>
     ),
   },
@@ -2640,13 +2699,14 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   shokoladnitsa: {
-    bg: '#5B2C1A',
+    bg: '#4A2318',
     fg: '#FDE68A',
     render: (fg) => (
       <>
-        <path d="M7.2 10.5H15.2V14.2C15.2 16 13.6 17.2 11.2 17.2C8.8 17.2 7.2 16 7.2 14.2V10.5Z" fill={fg} />
-        <path d="M15.2 11.2H16.8C17.6 11.2 18.2 11.8 18.2 12.6C18.2 13.4 17.6 14 16.8 14H15.2" stroke={fg} strokeWidth="1.7" fill="none" />
-        <path d="M9.6 8.4C9.6 7.2 10.4 7.2 10.4 6.2M12.6 8.4C12.6 7.2 13.4 7.2 13.4 6.2" stroke={fg} strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        <path d="M7.2 10.2H15V13.8C15 15.5 13.5 16.6 11.1 16.6C8.7 16.6 7.2 15.5 7.2 13.8V10.2Z" fill={fg} />
+        <path d="M15 11H16.6C17.4 11 18 11.6 18 12.4C18 13.2 17.4 13.8 16.6 13.8H15" stroke={fg} strokeWidth="1.6" fill="none" />
+        <rect x="6.5" y="17.2" width="10.2" height="1.25" rx="0.6" fill={fg} />
+        <path d="M9.6 8.3C9.6 7.3 10.3 7.2 10.3 6.2M12.5 8.3C12.5 7.3 13.2 7.2 13.2 6.2" stroke={fg} strokeWidth="1.45" strokeLinecap="round" fill="none" />
       </>
     ),
   },
@@ -2674,12 +2734,13 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   litres: {
-    bg: '#FF6B00',
+    bg: '#FF6900',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <path d="M6.5 8.2C8.8 7.4 10.6 7.8 12 9C13.4 7.8 15.2 7.4 17.5 8.2V16.4C15.2 15.6 13.4 16 12 17.2C10.6 16 8.8 15.6 6.5 16.4V8.2Z" stroke={fg} strokeWidth="1.9" strokeLinejoin="round" fill="none" />
-        <line x1="12" y1="9" x2="12" y2="17.2" stroke={fg} strokeWidth="1.8" />
+        <rect x="6.2" y="7.2" width="10.2" height="2.4" rx="1.2" fill={fg} />
+        <rect x="8.2" y="10.8" width="9.6" height="2.4" rx="1.2" fill={fg} />
+        <rect x="6.2" y="14.4" width="11.4" height="2.4" rx="1.2" fill={fg} />
       </>
     ),
   },
@@ -2698,14 +2759,23 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#166534',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path d="M5.6 10.4L12 13.6L18.4 10.4L16.2 14.8L12 12.6L7.8 14.8L5.6 10.4Z" fill={fg} />
+      <>
+        <circle cx="12" cy="12" r="6.8" stroke={fg} strokeWidth="1.35" fill="none" opacity="0.9" />
+        <path
+          d="M6.4 10.6C8.8 11.2 10.6 12.2 12 14.4C13.4 12.2 15.2 11.2 17.6 10.6C15.4 10 13.4 10.4 12 12C10.6 10.4 8.6 10 6.4 10.6Z"
+          fill={fg}
+        />
+      </>
     ),
   },
   moskvich: {
     bg: '#B91C1C',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path d="M7.2 16.6V8.4L10.4 11.4L12 8.4L13.6 11.4L16.8 8.4V16.6" stroke={fg} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path
+        d="M7 17V9.4L9.2 7.4L12 10.6L14.8 7.4L17 9.4V17H14.8V11.2L12 14.2L9.2 11.2V17H7Z"
+        fill={fg}
+      />
     ),
   },
   paz: {
@@ -2761,10 +2831,15 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   nordwind: {
-    bg: '#C8102E',
+    bg: '#CC1228',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path d="M6.6 16.2L10.4 7.8L13.8 14L17.6 7.8" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <>
+        <path
+          d="M6.2 15.6L9.8 7.8L13.2 13.2L17.4 7.4L14.4 16.2L11 11L7.8 16.2L6.2 15.6Z"
+          fill={fg}
+        />
+      </>
     ),
   },
   svetofor: {
@@ -2789,16 +2864,20 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     bg: '#E11D48',
     fg: '#FFFFFF',
     render: (fg) => (
-      <path d="M7.2 12.6L10.6 16L17.2 8.4" stroke={fg} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <>
+        <circle cx="12" cy="12" r="7" stroke={fg} strokeWidth="1.5" fill="none" opacity="0.45" />
+        <path d="M7.6 12.4L10.7 15.5L16.8 8.7" stroke={fg} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </>
     ),
   },
   youla: {
-    bg: '#3B82F6',
+    bg: '#6D28D9',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <ellipse cx="12" cy="11.2" rx="5.8" ry="2.6" fill={fg} />
-        <path d="M12 6.5V8.6M10.4 13.8L12 17.5L13.6 13.8" stroke={fg} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <path d="M12 5.6V7.8" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+        <path d="M6.2 10.2C8.4 8.8 15.6 8.8 17.8 10.2L12 18.2L6.2 10.2Z" fill={fg} />
+        <path d="M7.6 11.4H16.4" stroke="#6D28D9" strokeWidth="1.5" strokeLinecap="round" />
       </>
     ),
   },
@@ -2832,28 +2911,38 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   befree: {
-    bg: '#10B981',
-    fg: '#FFFFFF',
-    render: (fg) => (
-      <text x="12" y="15.5" textAnchor="middle" fill={fg} fontSize="9.2" fontWeight="800" fontFamily="Manrope, sans-serif">
-        bf
-      </text>
-    ),
-  },
-  sela: {
-    bg: '#0F766E',
-    fg: '#FFFFFF',
-    render: (fg) => (
-      <path d="M15.4 8.6C14.6 7.5 13.3 7 11.8 7C9.8 7 8.4 8 8.4 9.5C8.4 11 9.8 11.6 12.2 12.1C14.6 12.6 15.8 13.4 15.8 15C15.8 16.4 14.3 17.4 12 17.4C10.2 17.4 8.8 16.7 8 15.5" stroke={fg} strokeWidth="2.2" strokeLinecap="round" fill="none" />
-    ),
-  },
-  cofix: {
-    bg: '#18181B',
+    bg: '#111827',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <path d="M8.5 9.2H15.5L14.5 17H9.5L8.5 9.2Z" stroke={fg} strokeWidth="1.9" strokeLinejoin="round" fill="none" />
-        <line x1="7.4" y1="9.2" x2="16.6" y2="9.2" stroke="#FACC15" strokeWidth="2.1" strokeLinecap="round" />
+        <text x="11.2" y="15.4" textAnchor="middle" fill={fg} fontSize="9.8" fontWeight="900" fontFamily="Manrope, sans-serif">
+          bf
+        </text>
+        <circle cx="17.2" cy="8.2" r="1.8" fill="#14D6C8" />
+      </>
+    ),
+  },
+  sela: {
+    bg: '#156E47',
+    fg: '#FFFFFF',
+    render: (fg) => (
+      <>
+        <circle cx="12" cy="12" r="7.2" stroke={fg} strokeWidth="1.6" fill="none" />
+        <text x="12" y="14.2" textAnchor="middle" fill={fg} fontSize="6.4" fontWeight="800" letterSpacing="0.02em" fontFamily="Manrope, sans-serif">
+          sela
+        </text>
+      </>
+    ),
+  },
+  cofix: {
+    bg: '#111827',
+    fg: '#FFFFFF',
+    render: (fg) => (
+      <>
+        <text x="12" y="14.6" textAnchor="middle" fill={fg} fontSize="6.8" fontWeight="900" letterSpacing="-0.02em" fontFamily="Manrope, sans-serif">
+          cofix
+        </text>
+        <rect x="7" y="16.4" width="10" height="1.3" rx="0.65" fill="#FDE68A" />
       </>
     ),
   },
@@ -2893,9 +2982,13 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <path d="M7.5 16.2V9.8C7.5 7.8 9.5 6.8 12 6.8C14.5 6.8 16.5 7.8 16.5 9.8V16.2" fill={fg} />
-        <circle cx="10.2" cy="11.2" r="1.1" fill="#18181B" />
-        <circle cx="13.8" cy="11.2" r="1.1" fill="#18181B" />
+        <path d="M7.6 12.4H16.4L15.1 17.6H8.9L7.6 12.4Z" fill="#D97706" />
+        <path
+          d="M7 12.4C6.6 10.6 7.8 9.2 9.4 9.2C10 7.6 11.2 6.8 12.4 6.8C13.8 6.8 15 7.7 15.4 9.2C16.8 9.3 17.6 10.7 17 12.4H7Z"
+          fill={fg}
+        />
+        <circle cx="10.4" cy="10.8" r="0.95" fill="#18181B" />
+        <circle cx="13.6" cy="10.8" r="0.95" fill="#18181B" />
       </>
     ),
   },
@@ -2944,21 +3037,27 @@ const BRAND_VISUALS: Record<string, BrandVisual> = {
     ),
   },
   smartavia: {
-    bg: '#0055B8',
+    bg: '#330072',
     fg: '#FFFFFF',
     render: (fg) => (
       <>
-        <path d="M5.5 14.8C8.8 13.8 13.8 11.4 18.2 7.6C16.2 12.2 12.8 15.2 8.2 16.6L5.5 14.8Z" fill={fg} />
-        <circle cx="16.2" cy="15.2" r="1.7" fill="#FF6A13" />
+        <path
+          d="M6.4 15.4C9.2 12.8 12.6 10.6 17.8 8.4C15.6 12.2 12.8 14.8 8.8 16.4L6.4 15.4Z"
+          fill="#FF585D"
+        />
+        <path
+          d="M7.2 11.6C9.8 9.4 13.4 7.8 17.4 7.2C14.4 9.6 11.6 11.4 8.4 12.6L7.2 11.6Z"
+          fill={fg}
+        />
       </>
     ),
   },
   regru: {
-    bg: '#1E5BFF',
+    bg: '#00B862',
     fg: '#FFFFFF',
     render: (fg) => (
-      <text x="12" y="15.1" textAnchor="middle" fill={fg} fontSize="7.4" fontWeight="900" letterSpacing="0.02em" fontFamily="Manrope, sans-serif">
-        REG
+      <text x="12" y="14.9" textAnchor="middle" fill={fg} fontSize="7" fontWeight="900" letterSpacing="-0.02em" fontFamily="Manrope, sans-serif">
+        reg.ru
       </text>
     ),
   },

@@ -76,7 +76,6 @@ interface MonopolyBoardProps {
   onAuctionPass: () => void;
   onPlayDiceBet: (picks: number[]) => void;
   onSkipDiceBet: () => void;
-  onEndTurn: () => void;
   onPayJail: () => void;
   onUseJailCard: () => void;
   onPayDebt: () => void;
@@ -104,7 +103,6 @@ export function MonopolyBoard({
   onAuctionPass,
   onPlayDiceBet,
   onSkipDiceBet,
-  onEndTurn,
   onPayJail,
   onUseJailCard,
   onPayDebt,
@@ -157,16 +155,17 @@ export function MonopolyBoard({
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (room.status !== 'playing' || !room.startedAt) return;
+    if (room.status !== 'playing' || !room.startedAt || room.pause) return;
     setClockNowMs(Date.now());
     const id = setInterval(() => setClockNowMs(Date.now()), 500);
     return () => clearInterval(id);
-  }, [room.status, room.startedAt, room.turnDeadlineAt]);
+  }, [room.status, room.startedAt, room.turnDeadlineAt, room.pause]);
 
+  const effectiveNowMs = room.pause ? room.pause.pausedAt : clockNowMs;
   const lateGameEnabled = room.settings?.lateGameEconomy ?? true;
   const startTileCountdown =
     room.status === 'playing'
-      ? getStartTileCountdown(room.startedAt, clockNowMs, lateGameEnabled)
+      ? getStartTileCountdown(room.startedAt, effectiveNowMs, lateGameEnabled)
       : null;
 
   const tiles = getBoardTiles(room.deckId);
@@ -256,7 +255,6 @@ export function MonopolyBoard({
     room.trades.find((t) => t.status === 'pending' && t.toPlayerId === playerId) ?? null;
   const outgoingTrade =
     room.trades.find((t) => t.status === 'pending' && t.fromPlayerId === playerId) ?? null;
-  const myPendingTrade = incomingTrade ?? outgoingTrade;
 
   // Rent receipt info
   const rentNotice = room.lastRentEvent;
@@ -289,11 +287,15 @@ export function MonopolyBoard({
     isMyTurn &&
       room.turnPhase === 'awaiting_roll' &&
       !isAnimating &&
-      !isMyDebt &&
+      !debt &&
       !showAuction &&
       !showBuyOffer &&
       !showDiceBet
   );
+  const otherDebtor =
+    debt && !isMyDebt && !isAnimating
+      ? room.players.find((p) => p.id === debt.debtorId && !p.bankrupt) ?? null
+      : null;
   const showJailRollCard = Boolean(canRollNow && me?.inJail);
   const showPlainRollButton = Boolean(canRollNow && !me?.inJail);
 
@@ -379,10 +381,12 @@ export function MonopolyBoard({
   const cardFooterPad = isCompact ? 'px-2 py-1.5' : 'px-2.5 py-2';
 
   const turnSecondsLeft =
-    room.status === 'playing' &&
-    typeof room.turnDeadlineAt === 'number' &&
-    !isAnimating
-      ? Math.max(0, Math.ceil((room.turnDeadlineAt - clockNowMs) / 1000))
+    room.status === 'playing' && !isAnimating
+      ? room.pause && typeof room.pause.remainingTurnMs === 'number'
+        ? Math.max(0, Math.ceil(room.pause.remainingTurnMs / 1000))
+        : typeof room.turnDeadlineAt === 'number'
+        ? Math.max(0, Math.ceil((room.turnDeadlineAt - clockNowMs) / 1000))
+        : null
       : null;
   const isTurnTimerUrgent = turnSecondsLeft !== null && turnSecondsLeft <= 10;
 
@@ -432,6 +436,7 @@ export function MonopolyBoard({
 
   const hasAnyActionContext = Boolean(
     isMyDebt ||
+      otherDebtor ||
       (showAuction && auction && auctionTile) ||
       (showBuyOffer && currentTile) ||
       showDiceBet ||
@@ -503,6 +508,30 @@ export function MonopolyBoard({
                 Банкротство
               </button>
             )}
+          </div>
+        </motion.div>
+      )}
+
+      {otherDebtor && debt && (
+        <motion.div
+          key={`dock-other-debt-${otherDebtor.id}`}
+          data-testid="other-debt-banner"
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          className="pointer-events-auto shrink-0 overflow-hidden rounded-2xl border border-[#C95B5B]/40 bg-[#212733]/95 backdrop-blur-sm shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
+        >
+          <div className={`${cardPad} flex items-center justify-between gap-2 text-xs lg:text-[13px]`}>
+            <span className="truncate font-semibold text-slate-200">
+              Ожидание оплаты долга: <strong className="text-white">{otherDebtor.name}</strong>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {renderTurnTimerBadge('dark')}
+              <span className="font-mono-num font-bold text-[#FCA5A5]">
+                −{formatMoney(debt.amount)}
+              </span>
+            </div>
           </div>
         </motion.div>
       )}
@@ -659,7 +688,7 @@ export function MonopolyBoard({
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-bold text-slate-100">
                 <Dices className="w-4 h-4 text-[#D69B66]" />
-                Аукцион
+                Джекпот
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 {renderTurnTimerBadge('dark')}
@@ -1051,7 +1080,7 @@ export function MonopolyBoard({
               <div className="min-w-0">
                 <div className="text-xs lg:text-[13.5px] font-extrabold text-slate-100 truncate leading-tight">
                   {diceBetPlayer.id !== playerId ? `${diceBetPlayer.name} · ` : ''}
-                  Аукцион: выпало {diceBetResult.rolled}
+                  Джекпот: выпало {diceBetResult.rolled}
                 </div>
                 <div className="text-[10.5px] lg:text-xs font-semibold text-slate-400 truncate leading-tight mt-0.5">
                   Выбор: [{diceBetResult.picks.join(', ')}] ·{' '}
@@ -1127,11 +1156,6 @@ export function MonopolyBoard({
               !showIncomingTradeCenter &&
               hoveredGroup !== null &&
               tile.group === hoveredGroup;
-            const isDimmedByHover =
-              !activeTrade &&
-              !showIncomingTradeCenter &&
-              hoveredGroup !== null &&
-              tile.group !== hoveredGroup;
             const tradeState = activeTrade
               ? getTileTradeVisualState(
                   room,
@@ -1181,7 +1205,6 @@ export function MonopolyBoard({
                   !activeTrade && !showIncomingTradeCenter && selectedTileIndex === tile.index
                 }
                 isGroupHighlighted={isGroupHighlighted}
-                isDimmedByHover={isDimmedByHover}
                 tradeState={tradeState}
                 tradeTargetColor={tradeTargetColor}
                 onSelect={onSelectTile}
@@ -1355,7 +1378,7 @@ export function MonopolyBoard({
               exit={{ opacity: 0, scale: 0.96, y: 6 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[380px] rounded-[22px] bg-[#212733] border border-white/12 p-5 shadow-[0_24px_64px_rgba(0,0,0,0.6)] select-text"
+              className="w-full max-w-[292px] sm:max-w-[356px] rounded-[16px] sm:rounded-[20px] bg-[#212733] border border-white/12 p-4 sm:p-5 shadow-[0_24px_64px_rgba(0,0,0,0.6)] select-text"
             >
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C95B5B]/20 text-[#FCA5A5]">
